@@ -1,12 +1,22 @@
-# MacroTask 0.3.2
+# MacroTask 0.1.0
 
 A compact, portable Windows x64 macro recorder built in Rust using native Win32 APIs. No third-party crates, installer, service, network code, webview, or bundled GUI runtime. The interface is independently designed.
 
 ## Build status
 
-Early development (v0.3.2). The five-control interface and Settings panel have a refreshed native visual design with larger, rounded buttons. The existing hybrid mouse engine and recording-boundary fixes are unchanged. See [test results](TEST_PLAN.md) for measured executable size and verification. Live playback in cursor-locked applications and stop latency remain unverified. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
+Initial release (v0.1.0). This is an early preview; the earlier 0.2.x and 0.3.x numbers were internal development builds, not published releases. The five-control interface and Settings panel have a refreshed native visual design with larger, rounded buttons. The existing hybrid mouse engine and recording-boundary fixes are unchanged. See [test results](TEST_PLAN.md) for measured executable size and verification. Live playback in cursor-locked applications and stop latency remain unverified. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
 
-## Prerequisites (Windows 10/11 x64)
+## Download and run
+
+1. Open [MacroTask v0.1.0](https://github.com/shelbycrd/MacroTask/releases/tag/v0.1.0).
+2. Download MacroTask.exe directly, or extract the portable ZIP to a writable folder.
+3. Close any older instance and launch MacroTask.exe. No Rust toolchain, Visual Studio, installer or administrator privileges are required to use the prebuilt program.
+4. Open Settings to configure your shortcuts, and select Save settings. Keep the generated MacroTask.settings file beside the executable to retain preferences.
+5. Test Record, Play and Stop using a harmless target window before automating anything important.
+
+The executable is unsigned; Windows may display a reputation or publisher warning. Verify the downloaded file against the SHA-256 checksum provided with the release before running it. Recordings and settings stay local and are not included in the release archive.
+
+## Build prerequisites (Windows 10/11 x64)
 
 1. Install Visual Studio Build Tools with the **Desktop development with C++** workload, MSVC x64 tools and a Windows SDK.
 2. Install Rust stable for the MSVC target using rustup.
@@ -27,7 +37,7 @@ From the project directory:
 
 The build produces dist\MacroTask.exe (standalone portable application), reports bytes, KiB, and SHA-256. If the existing executable cannot be replaced, a versioned executable is produced instead, without closing a potentially unsaved recording. Cargo's target output is target\x86_64-pc-windows-msvc\release\MacroTask.exe.
 
-The benchmark script samples executable size, warm/mixed startup time to a visible main window, idle working set, private memory, and normalized idle CPU. Close other instances first and do not interact with the benchmark window. Optionally pass -ComparisonExe 'C:\path\to\TinyTask.exe' to test an authorized local copy using the same method. See TEST_PLAN.md for recording, playback, and stop tests. Do not distribute an unverified executable.
+The benchmark script samples executable size, warm/mixed startup time to a visible main window, idle working set, private memory, and normalized idle CPU. Close other instances first and do not interact with the benchmark window. Optionally pass -ComparisonExe 'C:\path\to\TinyTask.exe' to test an authorized local copy using the same method. See TEST_PLAN.md for recording, playback, and stop tests. Do not distribute an executable that has not passed the build and regression checks. Interactive acceptance is documented separately.
 
 ## Controls
 

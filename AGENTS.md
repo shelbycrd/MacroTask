@@ -25,4 +25,4 @@ Build a reliable, extremely small, offline Windows macro recorder. Respect the p
     powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmark.ps1
 
-See README.md and TEST_PLAN.md. The initial migration is not yet a compiled or runtime-tested release.
+See README.md and TEST_PLAN.md. The first release is v0.1.0; see TEST_PLAN.md for automated verification and pending interactive checks.

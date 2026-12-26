@@ -138,3 +138,10 @@ Both dist/MacroTask.exe and dist/MacroTask-0.3.1.exe were built from the same re
 - Persistence test writes, reads, replaces and reloads real temporary preference files; simulates a failed write with an occupied temporary path and verifies old settings survive. Legacy MTS1 layout unchanged.
 - Offline release, format, cargo check and isolated tests passed (4 passed, 1 physical cursor test ignored). Size 29,184 bytes (28.5 KiB); SHA-256: 297C1FFD76565E2E981579E602F164475ED668E9F30D91F11DBD9A15F712643C.
 - Interactive global hotkey activation and mouse replay remain unverified in the managed environment. On an interactive desktop, set Stop equal to Record, save, restart and test both operations; repeat with Stop equal to Play. Verify duplicate Record/Play, empty fields, unavailable shortcuts, and persistence of Always on top.
+## Initial release candidate (v0.1.0, 2026-12-26)
+
+Internal milestones 0.2.x–0.3.x preceded the first release. The release retains their functionality. Build with Rust stable/MSVC x64; offline formatting, check and optimized release succeeded. Four isolated tests passed; one physical cursor test was intentionally skipped. The binary is unsigned, 29,184 bytes (28.5 KiB), SHA-256 F78499A6D1442A6F9A883716FDFD9583977599E3046C5857ABCB88A28F3AB05A.
+
+Five startup and three-second idle samples on Windows 10.0.26300, 12 logical processors: startup samples 295.65, 119.01, 115.49, 100.73, 121.95 ms; median 119.01 ms. Median working set 9,912,320 bytes (9.45 MiB), private memory 1,646,592 bytes (1.57 MiB), normalized idle CPU 0.0000% at measurement precision. All five processes opened and closed cleanly. These are idle-only samples, not recording or playback performance.
+
+The release ZIP contains only MacroTask.exe and README.md; its executable matches the standalone file by SHA-256. No recordings, settings or credentials are included. Remaining manual acceptance: physical cursor accuracy, interactive global shortcuts, stop latency, cursor-locked playback and high-DPI layout. Treat this first release as an early preview, not a fully verified stable release.
