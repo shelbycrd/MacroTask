@@ -1,0 +1,5 @@
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/ENTRY:macrotask_entry", "-C", "link-arg=/SUBSYSTEM:WINDOWS", "-C", "link-arg=/OPT:REF", "-C", "link-arg=/OPT:ICF", "-C", "link-arg=/INCREMENTAL:NO"]
