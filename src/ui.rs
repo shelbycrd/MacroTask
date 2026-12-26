@@ -191,7 +191,6 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
         0x8001 => {
             if MODE == 1 {
                 end_record();
-                status(w!("Recording limit reached"));
             }
             0
         }
@@ -202,6 +201,10 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
         0x0002 => {
             if MODE == 2 {
                 finish_play(null());
+            }
+            if MODE == 1 {
+                MODE = 0;
+                STOPPING = false;
             }
             release_hooks();
             for i in 101..=103 {

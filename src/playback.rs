@@ -180,9 +180,14 @@ pub(super) unsafe fn dispatch_event(e: Event) -> bool {
 }
 pub(super) unsafe fn playback_tick() -> u32 {
     if MODE == 1 {
+        if STOPPING {
+            complete_recording();
+            return u32::MAX;
+        }
         let elapsed = now().saturating_sub(START);
         if elapsed >= MAX_MS as u64 || COUNT >= MAX {
             end_record();
+            complete_recording();
             status(w!("Recording limit reached"));
             return u32::MAX;
         }
@@ -221,6 +226,16 @@ pub(super) unsafe fn playback_tick() -> u32 {
         budget -= 1;
     }
     if INDEX == COUNT {
+        // Preserve the gap between the final recorded action and Stop, even
+        // for keyboard-only macros and Desktop mode. Keep held input active
+        // until the actual recording endpoint or an emergency stop.
+        if HAS_DURATION {
+            let due = START + (DURATION as u64 * 100) / (SPEED as u64);
+            let n = now();
+            if n < due {
+                return (due - n).min(1000) as u32;
+            }
+        }
         if REPEAT != 0 && REMAINING <= 1 {
             finish_play(null());
             return u32::MAX;

@@ -71,6 +71,16 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
             if msg.message == 0x12 {
                 ExitProcess(0);
             }
+            if msg.message == 0x312
+                && msg.hwnd == MAIN
+                && MODE == 1
+                && !DIALOG
+                && matches!(msg.w, 101 | 103)
+            {
+                end_record_at(msg.time);
+                complete_recording();
+                continue;
+            }
             if msg.message == 0x100 && msg.w == 9 && IsDialogMessageW(MAIN, &mut msg) != 0 {
                 continue;
             }
@@ -81,6 +91,9 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
+            if STOPPING {
+                complete_recording();
+            }
         }
         let wait = playback_tick();
         MsgWaitForMultipleObjectsEx(0, null(), wait, 0x04ff, 4);

@@ -17,7 +17,18 @@ const _: [(); 20] = [(); size_of::<Event>()];
 // Allocate before starting capture, never from a hook. Windows reclaims the active buffer at exit.
 pub(super) static mut EVENTS: *mut Event = null_mut();
 pub(super) unsafe fn allocate_events() -> *mut Event {
-    VirtualAlloc(null_mut(), MAX * size_of::<Event>(), 0x3000, 4).cast()
+    // The extra tick array is in-memory metadata only; it allows a stop
+    // hotkey to exclude already-delivered events newer than that hotkey.
+    VirtualAlloc(
+        null_mut(),
+        MAX * (size_of::<Event>() + size_of::<u32>()),
+        0x3000,
+        4,
+    )
+    .cast()
+}
+pub(super) unsafe fn capture_ticks() -> *mut u32 {
+    EVENTS.add(MAX).cast()
 }
 pub(super) static mut PATH: [u16; 1024] = [0; 1024];
 pub(super) static mut COUNT: usize = 0;
@@ -30,6 +41,9 @@ pub(super) static mut MOUSE_HOOK: H = 0;
 pub(super) static mut RAW_REGISTERED: bool = false;
 pub(super) static mut HYBRID: bool = true; // selection for the next recording
 pub(super) static mut MACRO_HYBRID: bool = false; // encoding of the active recording
+pub(super) static mut HAS_DURATION: bool = false; // v3 captures retain the stop time
+pub(super) static mut DURATION: u32 = 0;
+pub(super) static mut STOPPING: bool = false;
 pub(super) static mut MOUSE_MODE_BTN: H = 0;
 pub(super) static mut REC: H = 0;
 pub(super) static mut PLAY: H = 0;

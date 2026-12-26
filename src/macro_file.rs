@@ -27,6 +27,7 @@ pub(super) unsafe fn write_exact(h: H, buf: *const u8, len: u32) -> bool {
 }
 const MAGIC: u32 = 0x31504f4c; // LOP1
 const MAGIC_HYBRID: u32 = 0x32504f4c; // LOP2
+const MAGIC_DURATION: u32 = 0x33504f4c; // LOP3
 pub(super) unsafe fn file_dialog(save: bool) {
     if MODE != 0 || (save && COUNT == 0) {
         return;
@@ -72,10 +73,18 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     }
     if save {
         let header = [
-            if MACRO_HYBRID { MAGIC_HYBRID } else { MAGIC },
+            if HAS_DURATION {
+                MAGIC_DURATION
+            } else if MACRO_HYBRID {
+                MAGIC_HYBRID
+            } else {
+                MAGIC
+            },
             COUNT as u32,
+            DURATION,
+            MACRO_HYBRID as u32,
         ];
-        let ok = write_exact(h, header.as_ptr().cast(), 8)
+        let ok = write_exact(h, header.as_ptr().cast(), if HAS_DURATION { 16 } else { 8 })
             && write_exact(h, EVENTS.cast(), (COUNT * 20) as u32);
         CloseHandle(h);
         status(if ok {
@@ -88,8 +97,16 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     let mut header = [0u32; 2];
     let mut ok = read_exact(h, header.as_mut_ptr().cast(), 8);
     let count = header[1] as usize;
-    let hybrid = header[0] == MAGIC_HYBRID;
-    ok = ok && (header[0] == MAGIC || hybrid) && count > 0 && count <= MAX;
+    let duration_format = header[0] == MAGIC_DURATION;
+    let mut hybrid = header[0] == MAGIC_HYBRID;
+    ok = ok && (header[0] == MAGIC || hybrid || duration_format) && count > 0 && count <= MAX;
+    let mut duration = 0;
+    if ok && duration_format {
+        let mut meta = [0u32; 2];
+        ok = read_exact(h, meta.as_mut_ptr().cast(), 8) && meta[0] <= MAX_MS && meta[1] <= 1;
+        duration = meta[0];
+        hybrid = meta[1] == 1;
+    }
     let staging = if ok { allocate_events() } else { null_mut() };
     if ok && staging.is_null() {
         CloseHandle(h);
@@ -115,6 +132,11 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
             }
             last = e.t;
         }
+        if duration_format {
+            ok = ok && duration >= last;
+        } else {
+            duration = last;
+        }
     }
     if !ok {
         if !staging.is_null() {
@@ -129,6 +151,8 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     EVENTS = staging;
     COUNT = count;
     MACRO_HYBRID = hybrid;
+    HAS_DURATION = duration_format;
+    DURATION = duration;
     HYBRID = hybrid;
     mode_label();
     refresh();

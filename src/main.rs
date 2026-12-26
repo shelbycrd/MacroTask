@@ -40,9 +40,9 @@ mod recorder;
 mod runtime;
 #[cfg(test)]
 use checks::{
-    now, CallNextHookEx, GetAncestor, GetForegroundWindow, GetPhysicalCursorPos, GetRawInputData,
-    RegisterRawInputDevices, SendInput, SetPhysicalCursorPos, SetWindowsHookExW,
-    UnhookWindowsHookEx, WindowFromPhysicalPoint,
+    now, CallNextHookEx, DefWindowProcW, GetAncestor, GetForegroundWindow, GetPhysicalCursorPos,
+    GetRawInputData, GetTickCount, PeekMessageW, RegisterRawInputDevices, SendInput,
+    SetPhysicalCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPhysicalPoint,
 };
 mod state;
 mod ui;

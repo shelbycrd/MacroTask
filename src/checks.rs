@@ -15,8 +15,70 @@ static mut REGISTRATIONS: usize = 0;
 static mut REMOVALS: usize = 0;
 static mut RAW_OK: bool = true;
 static mut RAW_PACKET: RawInput = unsafe { core::mem::zeroed() };
+static mut REGISTER_DELAY: u64 = 0;
+#[derive(Clone, Copy)]
+struct QueuedPacket {
+    tick: u32,
+    point: Point,
+    dx: i32,
+    dy: i32,
+    buttons: u16,
+}
+static mut QUEUE: [QueuedPacket; 8] = [QueuedPacket {
+    tick: 0,
+    point: Point { x: 0, y: 0 },
+    dx: 0,
+    dy: 0,
+    buttons: 0,
+}; 8];
+static mut QUEUE_LEN: usize = 0;
+static mut QUEUE_INDEX: usize = 0;
+static mut RAW_CLEANED: usize = 0;
+static mut CURSOR_OK: bool = true;
+static mut OWN_POINT_X: i32 = i32::MIN;
 pub(super) unsafe fn now() -> u64 {
     CLOCK
+}
+pub(super) unsafe fn GetTickCount() -> u32 {
+    CLOCK as u32
+}
+// Exercise the exact deferred stop/finalization path used by the message loop.
+unsafe fn command(id: u32) {
+    super::ui::command(id);
+    if STOPPING {
+        complete_recording();
+    }
+}
+pub(super) unsafe fn PeekMessageW(msg: *mut Msg, _: H, min: u32, max: u32, flags: u32) -> i32 {
+    assert!(min == 0xff && max == 0xff && flags == 1);
+    if QUEUE_INDEX == QUEUE_LEN {
+        return 0;
+    }
+    let p = QUEUE[QUEUE_INDEX];
+    QUEUE_INDEX += 1;
+    RAW_PACKET.header.kind = 0;
+    RAW_PACKET.header.size = 48;
+    RAW_PACKET.header.device = 2;
+    RAW_PACKET.mouse.flags = 0;
+    RAW_PACKET.mouse.dx = p.dx;
+    RAW_PACKET.mouse.dy = p.dy;
+    RAW_PACKET.mouse.buttons = p.buttons;
+    msg.write(Msg {
+        hwnd: MAIN,
+        message: 0xff,
+        w: 1,
+        l: 1,
+        time: p.tick,
+        pt: p.point,
+        private: 0,
+    });
+    1
+}
+pub(super) unsafe fn DefWindowProcW(_: H, m: u32, _: W, _: L) -> L {
+    if m == 0xff {
+        RAW_CLEANED += 1;
+    }
+    0
 }
 pub(super) unsafe fn SendInput(_: u32, inp: *const Input, _: i32) -> u32 {
     SENT += 1;
@@ -36,6 +98,7 @@ pub(super) unsafe fn RegisterRawInputDevices(
     if (*device).flags == 0x100 {
         REGISTRATIONS += 1;
         assert!((*device).target == MAIN);
+        CLOCK += REGISTER_DELAY;
         RAW_OK as i32
     } else {
         assert!((*device).flags == 1 && (*device).target == 0);
@@ -61,7 +124,7 @@ static mut CURSOR: Point = Point { x: 0, y: 0 };
 static mut CLIPPED: bool = false;
 pub(super) unsafe fn GetPhysicalCursorPos(out: *mut Point) -> i32 {
     out.write(CURSOR);
-    1
+    CURSOR_OK as i32
 }
 pub(super) unsafe fn SetPhysicalCursorPos(x: i32, y: i32) -> i32 {
     CURSOR = Point {
@@ -74,11 +137,17 @@ pub(super) unsafe fn SetPhysicalCursorPos(x: i32, y: i32) -> i32 {
 pub(super) fn GetForegroundWindow() -> H {
     1
 }
-pub(super) fn WindowFromPhysicalPoint(_: Point) -> H {
-    1
+pub(super) fn WindowFromPhysicalPoint(pt: Point) -> H {
+    unsafe {
+        if pt.x == OWN_POINT_X {
+            MAIN
+        } else {
+            1
+        }
+    }
 }
-pub(super) fn GetAncestor(_: H, _: u32) -> H {
-    1
+pub(super) fn GetAncestor(h: H, _: u32) -> H {
+    h
 }
 pub(super) fn SetWindowsHookExW(
     _: i32,
@@ -180,14 +249,14 @@ fn record_store_replay_and_interrupt() {
         CLIPPED = false;
         SENT = 0;
         MOVED = 0;
-        let k = KeyboardHook {
+        let mut k = KeyboardHook {
             vk: 65,
             scan: 30,
             flags: 0,
             time: 0,
             extra: 0,
         };
-        let m = MouseHook {
+        let mut m = MouseHook {
             pt: Point { x: -7, y: 22 },
             data: 0,
             flags: 0,
@@ -195,7 +264,6 @@ fn record_store_replay_and_interrupt() {
             extra: 0,
         };
         let kp = &k as *const _ as L;
-        let mp = &m as *const _ as L;
         key_hook(0, 0, kp);
         assert!(COUNT == 0);
         DIALOG = true;
@@ -205,9 +273,11 @@ fn record_store_replay_and_interrupt() {
         command(101);
         assert!(MODE == 1);
         CLOCK = 100;
-        key_hook(0, 0, kp);
+        k.time = GetTickCount();
+        key_hook(0, 0, &k as *const _ as L);
         CLOCK = 200;
-        mouse_hook(0, 0x201, mp);
+        m.time = GetTickCount();
+        mouse_hook(0, 0x201, &m as *const _ as L);
         command(101);
         assert!(
             MODE == 0
@@ -229,27 +299,39 @@ fn record_store_replay_and_interrupt() {
         let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
         transfer(path.as_ptr(), true);
         let data = std::fs::read(&file).unwrap();
-        assert_eq!(data.len(), 48);
+        assert_eq!(data.len(), 56);
+        assert_eq!(&data[0..4], b"LOP3");
+        assert!(HAS_DURATION && DURATION == 200);
         COUNT = 0;
         transfer(path.as_ptr(), false);
         assert!(COUNT == 2 && event(1).t == 200);
         transfer(path.as_ptr(), true);
         assert_eq!(data, std::fs::read(&file).unwrap());
         let original = EVENTS;
-        for offset in [0, 4, 12, 28, 48, 49] {
+        for offset in [0, 4, 8, 12, 16, 36, 56, 57] {
             let mut bad = data.clone();
             match offset {
-                48 => bad.push(1),
-                49 => {
+                56 => bad.push(1),
+                57 => {
                     bad.pop();
                 }
-                28 => bad[28] = 0,
+                8 => bad[8..12].fill(0),
+                36 => bad[36..40].fill(0),
                 _ => bad[offset] = 255,
             }
             std::fs::write(&file, bad).unwrap();
             transfer(path.as_ptr(), false);
             assert!(EVENTS == original && COUNT == 2);
         }
+        // Legacy LOP1 still loads and saves byte-for-byte.
+        let mut legacy = data[..8].to_vec();
+        legacy[3] = b'1';
+        legacy.extend_from_slice(&data[16..]);
+        std::fs::write(&file, &legacy).unwrap();
+        transfer(path.as_ptr(), false);
+        assert!(!HAS_DURATION && DURATION == 200 && COUNT == 2);
+        transfer(path.as_ptr(), true);
+        assert_eq!(legacy, std::fs::read(&file).unwrap());
         std::fs::remove_file(file).unwrap();
         command(102);
         assert!(MODE == 0 && SENT == 0);
@@ -381,7 +463,7 @@ fn record_store_replay_and_interrupt() {
         let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
         transfer(path.as_ptr(), true);
         let blob = std::fs::read(&file).unwrap();
-        assert_eq!(&blob[0..4], b"LOP2");
+        assert_eq!(&blob[0..4], b"LOP3");
         HYBRID = false;
         MACRO_HYBRID = false;
         transfer(path.as_ptr(), false);
@@ -394,6 +476,17 @@ fn record_store_replay_and_interrupt() {
         assert!(EVENTS == original && COUNT == count && MACRO_HYBRID);
         transfer(path.as_ptr(), true);
         assert_eq!(blob, std::fs::read(&file).unwrap());
+        let mut legacy = blob[..8].to_vec();
+        legacy[3] = b'2';
+        legacy.extend_from_slice(&blob[16..]);
+        std::fs::write(&file, &legacy).unwrap();
+        transfer(path.as_ptr(), false);
+        assert!(MACRO_HYBRID && !HAS_DURATION && COUNT == count);
+        transfer(path.as_ptr(), true);
+        assert_eq!(legacy, std::fs::read(&file).unwrap());
+        std::fs::write(&file, &blob).unwrap();
+        transfer(path.as_ptr(), false);
+        assert!(HAS_DURATION && MACRO_HYBRID && COUNT == count);
         std::fs::remove_file(file).unwrap();
 
         // Exercise the real scheduler for hybrid loops and emergency-stop
@@ -420,6 +513,119 @@ fn record_store_replay_and_interrupt() {
         CLOCK += 500;
         assert_eq!(playback_tick(), u32::MAX);
         assert!(SENT == sent);
+
+        // Boundary regression: registration takes time, a first device packet
+        // is posted during setup, and F8 arrives ahead of the queued tail.
+        // Exercise tick-counter wraparound by placing the session near 2^32.
+        CLOCK = (u32::MAX as u64) - 3;
+        let base = CLOCK;
+        let tick = |offset: u64| (base + offset) as u32;
+        HYBRID = true;
+        CURSOR = Point { x: 10, y: 10 };
+        OWN_POINT_X = 10;
+        REGISTER_DELAY = 7;
+        command(101);
+        REGISTER_DELAY = 0;
+        assert!(MODE == 1 && CLOCK == base + 7);
+        RAW_PACKET.mouse.flags = 0;
+        RAW_PACKET.mouse.buttons = 0;
+        RAW_PACKET.mouse.dx = 3;
+        RAW_PACKET.mouse.dy = -4;
+        raw_message(1, Point { x: 10, y: 10 }, tick(1)); // UI packet: excluded
+        raw_message(1, Point { x: 13, y: 6 }, tick(2)); // first external packet
+        assert!(COUNT == 2 && event(0).kind == POSITION_ANCHOR && event(0).a == 10);
+        assert!(
+            event(1).kind == RELATIVE_MOVE
+                && event(1).a == 3
+                && event(1).b == -4
+                && event(1).t == 2
+        );
+        OWN_POINT_X = i32::MIN;
+        raw_message(1, CURSOR, tick(0).wrapping_sub(1)); // stale previous-session packet
+        assert!(COUNT == 2);
+        CLOCK = base + 25;
+        k.time = tick(25);
+        key_hook(0, 0, &k as *const _ as L); // callback newer than queued F8
+        assert!(COUNT == 3);
+        QUEUE[0] = QueuedPacket {
+            tick: tick(10),
+            point: Point { x: 20, y: 6 },
+            dx: 7,
+            dy: 0,
+            buttons: 0,
+        };
+        QUEUE[1] = QueuedPacket {
+            tick: tick(19),
+            point: Point { x: 20, y: 6 },
+            dx: 0,
+            dy: 0,
+            buttons: 1,
+        };
+        QUEUE[2] = QueuedPacket {
+            tick: tick(20),
+            point: Point { x: 20, y: 6 },
+            dx: 0,
+            dy: 0,
+            buttons: 2,
+        };
+        QUEUE[3] = QueuedPacket {
+            tick: tick(21),
+            point: Point { x: 120, y: 6 },
+            dx: 100,
+            dy: 0,
+            buttons: 0,
+        };
+        QUEUE_LEN = 4;
+        QUEUE_INDEX = 0;
+        let cleaned = RAW_CLEANED;
+        end_record_at(tick(20));
+        assert!(STOPPING && MODE == 1 && RAW_REGISTERED);
+        complete_recording();
+        assert!(MODE == 0 && !STOPPING && !RAW_REGISTERED && DURATION == 20);
+        assert!(
+            COUNT == 6 && event(2).kind == RELATIVE_MOVE && event(2).a == 7 && event(2).t == 10
+        );
+        assert!(event(3).kind == 0x201 && event(3).t == 19);
+        assert!(event(4).kind == 0x202 && event(4).t == 20);
+        assert!(event(5).kind == POSITION_ANCHOR && event(5).a == 20 && event(5).t == 20);
+        assert!(QUEUE_INDEX == 4 && RAW_CLEANED == cleaned + 4);
+        // An unavailable initial cursor position must not eat the first delta.
+        CURSOR_OK = false;
+        command(101);
+        RAW_PACKET.mouse.dx = -8;
+        RAW_PACKET.mouse.dy = 9;
+        RAW_PACKET.mouse.buttons = 0;
+        raw_message(1, Point { x: 50, y: 60 }, GetTickCount());
+        assert!(COUNT == 2 && event(0).kind == RELATIVE_MOVE && event(0).a == -8);
+        assert!(event(1).kind == POSITION_ANCHOR);
+        command(103);
+        CURSOR_OK = true;
+
+        // Desktop/keyboard-only macro must retain time before the first action
+        // and after the last, including across repetition and emergency stop.
+        HYBRID = false;
+        command(101);
+        CLOCK += 12;
+        k.time = GetTickCount();
+        key_hook(0, 0, &k as *const _ as L);
+        CLOCK += 488;
+        command(103);
+        assert!(MODE == 0 && COUNT == 1 && event(0).t == 12 && DURATION == 500);
+        REPEAT = 2;
+        SPEED = 100;
+        command(102);
+        CLOCK = START;
+        assert_eq!(playback_tick(), 12);
+        CLOCK += 12;
+        assert_eq!(playback_tick(), 488);
+        assert!(MODE == 2 && KEYS[65] != 0);
+        CLOCK += 488;
+        assert_eq!(playback_tick(), 250);
+        assert!(KEYS[65] == 0);
+        CLOCK = START + 12;
+        assert_eq!(playback_tick(), 488);
+        command(103);
+        assert!(MODE == 0 && KEYS[65] == 0);
     }
 }
 

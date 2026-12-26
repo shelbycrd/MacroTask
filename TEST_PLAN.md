@@ -1,4 +1,4 @@
-# MacroTask 0.2.0 - Verification and acceptance plan
+# MacroTask 0.2.1 - Verification and acceptance plan
 
 ## Actual verification (2026-12-26)
 
@@ -79,3 +79,23 @@ The isolated suite contains two passing tests, with many assertions, and one opt
 ### Measured v0.2.0 benchmark
 
 Windows 10.0.26300, 12 logical processors; five launches, three seconds of idle sampling per launch. All five windows opened and closed cleanly. Startup samples: 394.61, 157.79, 127.60, 152.16, 172.32 ms. Median startup: 157.79 ms; median working set: 9,924,608 bytes (9.46 MiB); median private memory: 1,802,240 bytes (1.72 MiB); normalized idle CPU: 0.0000% at sampling precision. These are short idle-only measurements, not recording/playback CPU or long-term performance. SHA-256: `D223AFB5D9A8161213D1E8FC9B0D912CCC7DA61491EAA9D9BECA94CBAFF0F5ED`.
+
+## Recording boundaries (v0.2.1, 2026-12-26)
+
+The previous implementation registered raw input before defining its start timestamp, dropped the first external raw delta if the prior cursor point was invalid, and unregistered immediately on Stop. Because WM_HOTKEY is prioritized ahead of queued WM_INPUT, the last packets could be lost. The scheduler also ended keyboard-only/Desktop macros at their last action instead of their actual stop time. These defects are corrected: set the boundary and initial position before registering, start queuing raw input before allocation, capture the first external delta, filter and drain queued packets through the hotkey timestamp, and store the stop duration independently in LOP3.
+
+| Check | Result |
+|---|---|
+| Offline release build, format and cargo check | Passed; 19,968 bytes (19.5 KiB), zero crates |
+| Startup packet | Simulated registration delay of 7 ms: first external movement posted at 2 ms retained with signed X/Y and timestamp; earlier UI packet excluded |
+| Initial position failure | First relative delta retained; screen point anchor follows |
+| Tail queue | Simulated hotkey at 20 ms processed at 25 ms ahead of queued movement at 10 ms, down at 19 ms and up at 20 ms; all retained. The raw packet and hook event after stop are excluded; removed messages cleaned up |
+| Tick wrap | Simulated capture crossing the 32-bit Windows tick rollover; boundaries retained |
+| Capture duration | Simulated keyboard-only macro first action at 12 ms, stop at 500 ms; playback waits the initial 12 ms and remaining 488 ms, including repeats and F10 interruption |
+| File integrity | New LOP3 Desktop/Hybrid round-trips, invalid duration/mode rejection, legacy LOP1/LOP2 byte-for-byte round-trips, failed load leaves recording intact |
+| Isolated tests | 2 passed, 0 failed, 1 opt-in physical cursor test ignored |
+| Live interactive input, stop timing, and benchmark | Not re-verified; the existing canonical executable was locked by another process. Versioned test build `dist/MacroTask-0.2.1.exe` created without terminating any user process. |
+
+Live regression: with Hybrid selected, focus a disposable target, press F8 and move immediately, then move and click/release immediately before pressing F8. Repeat with a 1–2 second pause before start movement and after the last action. Replay under both modes and compare the path, first and final actions, and total duration. Use a fresh recording; old files cannot reconstruct dropped input or the missing stop time. Repeat with F10 and in a compatible cursor-locked target. Windows input capture still cannot receive packets before explicit registration, and clock-tick resolution limits ordering inside the same tick.
+
+Versioned build SHA-256: `4436C2A1D06936E93F250F77EF6F3B65916B2B0F9F861210C4584DDEB53EFECC`.
