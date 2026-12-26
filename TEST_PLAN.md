@@ -1,4 +1,4 @@
-# MacroTask 0.2.1 - Verification and acceptance plan
+# MacroTask 0.3.0 - Verification and acceptance plan
 
 ## Actual verification (2026-12-26)
 
@@ -99,3 +99,21 @@ The previous implementation registered raw input before defining its start times
 Live regression: with Hybrid selected, focus a disposable target, press F8 and move immediately, then move and click/release immediately before pressing F8. Repeat with a 1–2 second pause before start movement and after the last action. Replay under both modes and compare the path, first and final actions, and total duration. Use a fresh recording; old files cannot reconstruct dropped input or the missing stop time. Repeat with F10 and in a compatible cursor-locked target. Windows input capture still cannot receive packets before explicit registration, and clock-tick resolution limits ordering inside the same tick.
 
 Versioned build SHA-256: `4436C2A1D06936E93F250F77EF6F3B65916B2B0F9F861210C4584DDEB53EFECC`.
+
+## Compact interface and settings (v0.3.0)
+
+| Check | Result |
+|---|---|
+| Offline release, cargo check, format | Pass; 24,064 bytes (23.5 KiB), zero external Rust crates |
+| Isolated regression suite | 3 passed, 0 failed, 1 opt-in physical cursor test ignored |
+| Main window | Actual native window client measured 284 x 54 physical pixels; Record, Play, Speed, Repeat (∞), Settings only. Old Stop/Open/Save/Mode controls absent. Screenshot inspected. |
+| Record/Play to Stop, unlimited loop | Simulated active buttons stop their operation, inactive operations ignored, default Repeat=0, cycle 1/2/5/10/unlimited |
+| Settings native window | Live open/close; three hotkey fields show loaded/edited values, duplicate rejected, owner disabled during edit and re-enabled on close, Save disabled with no recording, Open/Save/Apply/Close and pin controls present. Screenshot inspected. |
+| Hotkey conflicts | Simulated registration, failure cleanup, validation, modifier mapping and action routing; captured control chord and unmatched key-up excluded, ordinary letter retained, macro with current shortcut refused. |
+| Preferences | Pure decoder validates fields and distinct shortcuts; live reader loaded an isolated sidecar. Live Apply correctly reported existing/restricted hotkey registration; successful registration and persistence not verified on interactive desktop. |
+| Recording compatibility | Prior LOP1/2/3 and boundary regressions pass; loading older files does not change the production hybrid capture method. |
+| Live playback and performance | No live input injection test or updated idle benchmark; existing executable locked, packaged versioned local test build instead. |
+
+For live acceptance, close all older MacroTask instances; open v0.3.0, click Settings and change the shortcuts to three unoccupied function keys or Ctrl/Alt chords, Apply, reopen Settings and restart the application to verify persistence. Test duplicate/unavailable choices and Close without Apply. Open a known LOP1/2/3 file in Settings, save a copy, and record a fresh macro. Check Record/Play become Stop only while active; use the dedicated Stop shortcut during unlimited looping and a long wait. Verify the main window and settings at multiple display scales and the pin option on/off. The raw capture engine remains default and the prior live movement acceptance checks still apply without selecting a capture mode.
+
+Versioned executable SHA-256: `6DDAE497A65B26A2C1A0989EFFBA9F6576356B76369C427132B44FF047ADD369`.

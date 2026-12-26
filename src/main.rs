@@ -38,11 +38,14 @@ mod playback;
 mod recorder;
 #[cfg(not(test))]
 mod runtime;
+mod settings;
+mod shortcuts;
 #[cfg(test)]
 use checks::{
-    now, CallNextHookEx, DefWindowProcW, GetAncestor, GetForegroundWindow, GetPhysicalCursorPos,
-    GetRawInputData, GetTickCount, PeekMessageW, RegisterRawInputDevices, SendInput,
-    SetPhysicalCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPhysicalPoint,
+    now, CallNextHookEx, DefWindowProcW, GetAncestor, GetAsyncKeyState, GetForegroundWindow,
+    GetPhysicalCursorPos, GetRawInputData, GetTickCount, PeekMessageW, RegisterHotKey,
+    RegisterRawInputDevices, SendInput, SetPhysicalCursorPos, SetWindowsHookExW,
+    UnhookWindowsHookEx, UnregisterHotKey, WindowFromPhysicalPoint,
 };
 mod state;
 mod ui;
@@ -51,6 +54,8 @@ mod win32;
 use macro_file::*;
 use playback::*;
 use recorder::*;
+use settings::*;
+use shortcuts::*;
 use state::*;
 use ui::*;
 use win32::*;

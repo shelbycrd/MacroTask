@@ -1,10 +1,10 @@
-# MacroTask 0.2.1
+# MacroTask 0.3.0
 
 A compact, portable Windows x64 macro recorder built in Rust using native Win32 APIs. No third-party crates, installer, service, network code, webview, or bundled GUI runtime. The interface is independently designed.
 
 ## Build status
 
-Early development (v0.2.1). The hybrid mouse engine and recording-boundary fixes build offline using Rust stable x64 MSVC. See [test results](TEST_PLAN.md) for measured executable size and verification. Live playback in cursor-locked applications and stop latency remain unverified. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
+Early development (v0.3.0). A simplified five-control interface and settings panel are built on the existing hybrid mouse engine and recording-boundary fixes. See [test results](TEST_PLAN.md) for measured executable size and verification. Live playback in cursor-locked applications and stop latency remain unverified. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
 
 ## Prerequisites (Windows 10/11 x64)
 
@@ -25,47 +25,48 @@ From the project directory:
     powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmark.ps1
 
-The build produces dist\MacroTask.exe (standalone portable application), reports bytes, KiB, and SHA-256. Cargo's target output is target\x86_64-pc-windows-msvc\release\MacroTask.exe.
+The build produces dist\MacroTask.exe (standalone portable application), reports bytes, KiB, and SHA-256. If the existing executable cannot be replaced, a versioned executable is produced instead, without closing a potentially unsaved recording. Cargo's target output is target\x86_64-pc-windows-msvc\release\MacroTask.exe.
 
 The benchmark script samples executable size, warm/mixed startup time to a visible main window, idle working set, private memory, and normalized idle CPU. Close other instances first and do not interact with the benchmark window. Optionally pass -ComparisonExe 'C:\path\to\TinyTask.exe' to test an authorized local copy using the same method. See TEST_PLAN.md for recording, playback, and stop tests. Do not distribute an unverified executable.
 
 ## Controls
 
-The 284 x 82 client area uses native buttons with Segoe MDL2 icons. The gauge changes speed, the arrows change repetitions and the pin toggles always-on-top. If F10 is unavailable, free the shortcut in the other application and reopen MacroTask. The Stop button can still end recording.
+The 284 x 54 client area uses a single row of native buttons with Segoe MDL2 icons and a compact status line. Only the active Record or Play button becomes Stop. Settings holds secondary controls; new recordings always use the existing hybrid input engine.
 
 | Control | Action |
 |---|---|
-| Record F8 / End F8 | Begin or finish explicit recording |
-| Play F9 | Play the current recording |
-| Stop F10 | Interrupt recording or playback |
-| Open / Save | Load or save a .loop macro |
+| Record / Stop (F8 by default) | Begin or finish explicit recording |
+| Play / Stop (F9 by default) | Start or interrupt playback |
 | Speed | Cycle 0.5x, 1x, 2x, 4x |
-| Repeat | Cycle Once, 2 runs, 5 runs, 10 runs, continuous Loop |
-| Pin (On/Off) | Toggle always-on-top (initially on) |
-| Hybrid / Desktop | Set the mouse capture method for the next recording (Hybrid is the default) |
+| Repeat | Unlimited (∞, default), 1, 2, 5, 10 runs |
+| Settings (gear) | Edit shortcuts, toggle always-on-top, open/save .loop recordings |
 
-The repeat count is a compact preset selector, not a custom numeric input. Fixed and continuous repetitions have a 250 ms inter-run gap. Playback starts after a 350 ms launch delay. Use the controls or global shortcuts, then focus a harmless target window. F10 registration is required for playback; other unavailable shortcuts are reported.
+The repeat count is a compact preset selector, not a custom numeric input. Fixed and continuous repetitions have a 250 ms inter-run gap. Playback starts after a 350 ms launch delay. Use the controls or global shortcuts, then focus a harmless target window. The dedicated Stop shortcut (F10 by default) can interrupt either recording or playback. Registration of that shortcut is required for playback; Settings reports unavailable bindings.
 
-New recordings retain the time from start activation to the final stop, including silence before the first and after the last action at each playback speed. The launch delay is separate from that recorded time. Start with F8 in the target application and end using F8 or F10. Raw mouse registration begins before first-use buffer allocation; the capture boundary is set before registration, not after it. Input before registration is not capturable, because MacroTask does not capture in the background. Stop drains queued raw input through the original hotkey timestamp, discards newer packets, and reports if the bounded tail cannot be exhausted. Input occurring in the identical Windows clock tick as Stop is retained. Re-record macros created before v0.2.1 to benefit from the corrected boundaries.
+### Settings
+
+Choose distinct global Record, Play and Stop shortcuts using the native hotkey fields. Function keys F1–F11 and F13–F24 are supported (F12 is reserved); Ctrl/Alt combinations with letters, numbers and common navigation keys are also supported, with optional Shift. Click Apply to activate and save preferences. Close discards unapplied preferences. Existing keys are temporarily suspended while editing, and invalid or unavailable combinations cannot be applied. A macro containing an active shortcut chord is refused at playback start so its synthetic input cannot trigger the recorder's controls; change the shortcut to play it. Prefer plain F-keys for recording boundaries so shortcut modifiers are not captured before the control key. The defaults are F8, F9 and F10. Preferences are stored beside the executable in the small `MacroTask.settings` file only when Apply succeeds. If this directory is not writable, runtime changes still apply and a save warning is shown. Recordings themselves are never saved automatically. Always-on-top is initially enabled. Open/Save operate on the current recording regardless of unapplied preference edits.
+
+New recordings retain the time from start activation to the final stop, including silence before the first and after the last action at each playback speed. The launch delay is separate from that recorded time. Start with the Record shortcut in the target application and end using Record or Stop. Raw mouse registration begins before first-use buffer allocation; the capture boundary is set before registration, not after it. Input before registration is not capturable, because MacroTask does not capture in the background. Stop drains queued raw input through the original hotkey timestamp, discards newer packets, and reports if the bounded tail cannot be exhausted. Input occurring in the identical Windows clock tick as Stop is retained. Re-record macros created before v0.2.1 to benefit from the corrected boundaries.
 
 ## Mouse engine
 
-Use **Hybrid** for physical mouse motion, dragging and cursor-locked camera controls. Start recording via F8 in the target application when possible, so the initial pointer anchor belongs to that application. Hybrid captures signed RAWMOUSE deltas through WM_INPUT, including movement with unchanged screen coordinates. Mouse transitions and wheel events come from the same packets, with the physical cursor snapshot attached to each queued Windows message as their screen anchor. A path begins with an absolute anchor, starts a new anchor after a 120 ms movement pause, and ends with a final anchor. Relative SendInput uses MOVE_NOCOALESCE; already-matched anchors do not warp the cursor. Absolute raw devices use screen points rather than treating their values as deltas. Raw packets without a device handle are ignored.
+The **hybrid** engine is automatic for new recordings. Start recording via the Record shortcut in the target application when possible, so the initial pointer anchor belongs to that application. It captures signed RAWMOUSE deltas through WM_INPUT, including movement with unchanged screen coordinates. Mouse transitions and wheel events come from the same packets, with the physical cursor snapshot attached to each queued Windows message as their screen anchor. A path begins with an absolute anchor, starts a new anchor after a 120 ms movement pause, and ends with a final anchor. Relative SendInput uses MOVE_NOCOALESCE; already-matched anchors do not warp the cursor. Absolute raw devices use screen points rather than treating their values as deltas. Raw packets without a device handle are ignored.
 
-Use **Desktop** if exact screen pixels are more important than physical mouse deltas, or if a device does not supply supported raw input (including some touchpads). It preserves the low-level mouse hook and absolute physical positioning from v0.1.0. Re-record existing macros in Hybrid to obtain raw movement; previously saved coordinates cannot recover missing mouse deltas. Selecting a mode changes the next recording only; playing a loaded or recorded macro uses its stored event types automatically. Loading also selects that macro's capture mode for the next recording.
+The former Desktop/Hybrid selector has been removed. Existing Desktop or Hybrid macro files still replay using their stored event types, but opening an older macro never changes how the next recording is captured. Re-record existing macros to obtain raw movement; previously saved coordinates cannot recover missing mouse deltas. Some touchpads that supply no usable raw device handle may not record motion in the new default mode.
 
 This is an independent implementation informed by the general raw-motion/absolute-anchor technique observed in [OnTyTask](https://github.com/Agzes/OntyTask) and the Windows Raw Input API. It contains no code copied from that project's GPL-licensed implementation. Keep target focus, display arrangement, pointer settings and camera sensitivity unchanged. Windows acceleration, queued input timing, cursor clipping and applications that reject synthetic input can affect replay. Hybrid is not a guarantee of identical game camera motion or exact intermediate desktop pixels.
 
 ## Architecture and limits
 
-- Single native Windows message-loop thread; hooks and raw mouse registration are installed only while recording. Keyboard and Desktop mouse hooks ignore injected input; Hybrid excludes raw packets with no device handle. Capture excludes MacroTask's own controls. Raw registration is removed on stop/shutdown; if removal fails, idle messages are ignored and the app reports an error.
+- Single native Windows message-loop thread; keyboard hooks and raw mouse registration are installed only while recording. The keyboard hook ignores injected input and configured control chords; raw capture excludes packets with no device handle. Capture excludes MacroTask's own controls. Raw registration is removed on stop/shutdown; if removal fails, idle messages are ignored and the app reports an error.
 - QueryPerformanceCounter calculates millisecond event offsets, corrected by the estimated queue age from Windows message timestamps. Raw samples are retained individually until the event limit. Windows tick resolution and different keyboard/raw mouse delivery paths mean exact sub-tick timing and cross-device order are not guaranteed. Native SendInput replays keys, relative deltas and mouse actions; SetPhysicalCursorPos handles absolute desktop pixels and anchors. Button/wheel positions and hybrid anchors are verified with GetPhysicalCursorPos. A mismatch stops playback and triggers held-input cleanup. Wait-based scheduling avoids idle busy polling.
 - The process requests per-monitor DPI awareness v2 before creating windows, with v1 fallback. Multi-monitor/high-DPI live validation is pending; the fixed compact layout is still sized in pixels.
 - Up to 100,000 events and 24 hours per recording. The 2.4 MB buffer includes a temporary in-memory timestamp per event for precise stop filtering; these source ticks are not saved. It is allocated on the first recording or load, before any events are written. File validation uses a temporary buffer and only replaces the active recording after validation.
 - Playback tracks synthetic held inputs and attempts to release them on stop, failure, loop completion or clean shutdown. OS input restrictions, crashes, loss of focus, and abrupt termination can prevent cleanup. It cannot guarantee release under those conditions.
 - Global screen coordinates are not semantic UI selectors; moving windows, changing DPI or displays, and unexpected dialogs can change the result. Mouse movements and keystrokes targeted at the application's own interface are intentionally excluded.
 - Windows may reject synthetic input to elevated, secure, or protected applications. No elevation or bypass is implemented.
-- No passwords, sensitive input, unknown recordings, or automated actions forbidden by the target application. Macro files are plaintext binary. No data is uploaded or automatically persisted.
+- No passwords, sensitive input, unknown recordings, or automated actions forbidden by the target application. Macro files are plaintext binary. No recording data is uploaded or automatically persisted; shortcut and pin preferences are saved only on explicit Apply.
 
 ## Macro formats v1, v2 and v3
 
@@ -76,6 +77,8 @@ The .loop extension and both legacy formats remain supported and are saved in th
 - `src/main.rs`: no_std crate root and module wiring
 - `src/app.rs`: native window bootstrap, hotkey registration and message loop
 - `src/ui.rs`: native controls, layout, status updates and command routing
+- `src/settings.rs`: native Settings panel and portable preferences
+- `src/shortcuts.rs`: global shortcut registration, validation and replay conflict checks
 - `src/state.rs`: shared single-threaded event buffers, timing and application state
 - `src/recorder.rs`: explicit recording lifecycle and input hooks
 - `src/playback.rs`: timed playback and injected-input cleanup

@@ -36,6 +36,37 @@ static mut QUEUE_INDEX: usize = 0;
 static mut RAW_CLEANED: usize = 0;
 static mut CURSOR_OK: bool = true;
 static mut OWN_POINT_X: i32 = i32::MIN;
+static mut MODIFIERS: u16 = 0;
+static mut BLOCK_HOTKEY: i32 = 0;
+static mut REGISTERED_KEYS: [u32; 3] = [0; 3];
+static mut REGISTERED_MODS: [u32; 3] = [0; 3];
+pub(super) unsafe fn RegisterHotKey(_: H, id: i32, mods: u32, vk: u32) -> i32 {
+    assert!((101..=103).contains(&id));
+    assert!(mods & 0x4000 != 0);
+    if id == BLOCK_HOTKEY {
+        return 0;
+    }
+    REGISTERED_KEYS[(id - 101) as usize] = vk;
+    REGISTERED_MODS[(id - 101) as usize] = mods & 7;
+    1
+}
+pub(super) unsafe fn UnregisterHotKey(_: H, id: i32) -> i32 {
+    REGISTERED_KEYS[(id - 101) as usize] = 0;
+    1
+}
+pub(super) unsafe fn GetAsyncKeyState(vk: i32) -> i16 {
+    let bit = match vk {
+        0x10 => 1,
+        0x11 => 2,
+        0x12 => 4,
+        _ => 0,
+    };
+    if MODIFIERS & bit != 0 {
+        i16::MIN
+    } else {
+        0
+    }
+}
 pub(super) unsafe fn now() -> u64 {
     CLOCK
 }
@@ -165,7 +196,7 @@ pub(super) fn CallNextHookEx(_: H, _: i32, _: W, _: L) -> L {
 }
 
 #[test]
-fn reject_reserved_keys_and_invalid_fields() {
+fn reject_invalid_fields_and_validate_shortcuts() {
     unsafe {
         let key = Event {
             kind: 1,
@@ -175,9 +206,18 @@ fn reject_reserved_keys_and_invalid_fields() {
             c: 0,
         };
         assert!(valid(key, 7, false));
-        for a in [0, 119, 120, 121, 255] {
+        for a in [0, 255] {
             assert!(!valid(Event { a, ..key }, 0, false));
         }
+        // Former default controls are legitimate input when no longer bound.
+        for a in [119, 120, 121] {
+            assert!(valid(Event { a, ..key }, 0, false));
+        }
+        assert!(valid_bindings(DEFAULT_BINDINGS));
+        assert!(!valid_bindings([0x77, 0x77, 0x79]));
+        assert!(!valid_bindings([0x7b, 0x78, 0x79]));
+        assert!(!valid_bindings([0x52, 0x78, 0x79]));
+        assert!(valid_bindings([0x252, 0x478, 0x179]));
         assert!(!valid(key, 9, false));
         assert!(!valid(Event { c: 4, ..key }, 0, false));
         assert!(!valid(
@@ -216,6 +256,11 @@ fn reject_reserved_keys_and_invalid_fields() {
 #[test]
 fn record_store_replay_and_interrupt() {
     unsafe {
+        assert!(REPEAT == 0);
+        for count in [1, 2, 5, 10, 0] {
+            command(107);
+            assert!(REPEAT == count);
+        }
         HYBRID = false;
         for (x, y) in [(0, 0), (1537, 863), (-1920, -1), (3839, 2159)] {
             let movement = Event {
@@ -467,7 +512,7 @@ fn record_store_replay_and_interrupt() {
         HYBRID = false;
         MACRO_HYBRID = false;
         transfer(path.as_ptr(), false);
-        assert!(HYBRID && MACRO_HYBRID && COUNT == count && event(1).a == -35);
+        assert!(!HYBRID && MACRO_HYBRID && COUNT == count && event(1).a == -35);
         let mut malformed = blob.clone();
         malformed[3] = b'1';
         std::fs::write(&file, malformed).unwrap();
@@ -626,6 +671,80 @@ fn record_store_replay_and_interrupt() {
         assert_eq!(playback_tick(), 488);
         command(103);
         assert!(MODE == 0 && KEYS[65] == 0);
+
+        // Play itself doubles as Stop, and playing while recording is ignored.
+        command(102);
+        assert!(MODE == 2);
+        command(102);
+        assert!(MODE == 0);
+        HYBRID = false;
+        command(101);
+        command(102);
+        assert!(MODE == 1);
+        command(101);
+        assert!(MODE == 0);
+
+        // Global shortcut configuration is tested with stub registration,
+        // never by installing real keyboard hooks or hijacking user keys.
+        BINDINGS = [0x252, 0x478, 0x179]; // Ctrl+R, Alt+F9, Shift+F10
+        BLOCK_HOTKEY = 103;
+        assert!(!register_shortcuts(BINDINGS) && !STOP_HOTKEY);
+        unregister_shortcuts();
+        BLOCK_HOTKEY = 0;
+        assert!(register_shortcuts(BINDINGS) && STOP_HOTKEY && HOTKEYS);
+        assert!(REGISTERED_KEYS == [0x52, 0x78, 0x79] && REGISTERED_MODS == [2, 1, 4]);
+        assert!(valid_hotkey_message(101, (0x52 << 16) | 2));
+        assert!(!valid_hotkey_message(101, (0x77 << 16) | 0));
+        DIALOG = true;
+        assert!(!valid_hotkey_message(101, (0x52 << 16) | 2));
+        DIALOG = false;
+        reset_capture_keys();
+        MODIFIERS = 0;
+        assert!(!allow_capture_key(0x52, true)); // release of starting chord
+        assert!(allow_capture_key(0x52, false) && allow_capture_key(0x52, true));
+        MODIFIERS = 2;
+        assert!(!allow_capture_key(0x52, false) && !allow_capture_key(0x52, true));
+        assert!(would_trigger_shortcut(0x52));
+        MODIFIERS = 0;
+        assert!(!would_trigger_shortcut(0x52));
+        write(
+            EVENTS,
+            Event {
+                t: 0,
+                kind: 1,
+                a: 0x52,
+                b: 0,
+                c: 0,
+            },
+        );
+        COUNT = 1;
+        assert!(!macro_uses_shortcut());
+        write(
+            EVENTS,
+            Event {
+                t: 0,
+                kind: 1,
+                a: 0x11,
+                b: 0,
+                c: 0,
+            },
+        );
+        write(
+            EVENTS.add(1),
+            Event {
+                t: 1,
+                kind: 1,
+                a: 0x52,
+                b: 0,
+                c: 0,
+            },
+        );
+        COUNT = 2;
+        assert!(macro_uses_shortcut());
+        command(102);
+        assert!(MODE == 0); // unsafe shortcut collision does not play
+        unregister_shortcuts();
+        assert!(!STOP_HOTKEY && !HOTKEYS && REGISTERED_KEYS == [0; 3]);
     }
 }
 

@@ -86,9 +86,11 @@ unsafe fn record_at(kind: u32, a: i32, b: i32, c: u32, tick: u32, elapsed: u32) 
 pub(super) unsafe extern "system" fn key_hook(code: i32, _w: W, l: L) -> L {
     if code == 0 && MODE == 1 {
         let k = &*(l as *const KeyboardHook);
-        if k.flags & 0x10 == 0 && !(0x77..=0x79).contains(&k.vk) && GetForegroundWindow() != MAIN {
+        if k.flags & 0x10 == 0 && GetForegroundWindow() != MAIN {
             if let Some(t) = capture_time(k.time) {
-                record_at(1, k.vk as i32, k.scan as i32, k.flags & 0x81, k.time, t);
+                if allow_capture_key(k.vk, k.flags & 0x80 != 0) {
+                    record_at(1, k.vk as i32, k.scan as i32, k.flags & 0x81, k.time, t);
+                }
             }
         }
     }
@@ -251,6 +253,7 @@ pub(super) unsafe fn start_record() {
     RAW_ANCHORED = false;
     RAW_LAST_MOVE = 0;
     RAW_LAST_TICK = start_tick;
+    reset_capture_keys();
     MODE = 1;
     refresh();
     LAST_SECOND = 0;

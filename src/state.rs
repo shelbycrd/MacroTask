@@ -39,26 +39,28 @@ pub(super) static mut PREV: H = 0;
 pub(super) static mut KEY_HOOK: H = 0;
 pub(super) static mut MOUSE_HOOK: H = 0;
 pub(super) static mut RAW_REGISTERED: bool = false;
-pub(super) static mut HYBRID: bool = true; // selection for the next recording
+// Hybrid is the sole production capture mode; the absolute capture branch
+// remains available to the isolated regression harness.
+#[cfg(not(test))]
+pub(super) const HYBRID: bool = true;
+#[cfg(test)]
+pub(super) static mut HYBRID: bool = true;
 pub(super) static mut MACRO_HYBRID: bool = false; // encoding of the active recording
 pub(super) static mut HAS_DURATION: bool = false; // v3 captures retain the stop time
 pub(super) static mut DURATION: u32 = 0;
 pub(super) static mut STOPPING: bool = false;
-pub(super) static mut MOUSE_MODE_BTN: H = 0;
 pub(super) static mut REC: H = 0;
 pub(super) static mut PLAY: H = 0;
-pub(super) static mut STOP: H = 0;
-pub(super) static mut OPEN: H = 0;
-pub(super) static mut SAVE: H = 0;
 pub(super) static mut SPEED_BTN: H = 0;
 pub(super) static mut LOOP_BTN: H = 0;
-pub(super) static mut PIN_BTN: H = 0;
+pub(super) static mut SETTINGS_BTN: H = 0;
+pub(super) static mut SETTINGS: H = 0;
 pub(super) static mut STATUS: H = 0;
 pub(super) static mut FREQ: i64 = 1;
 pub(super) static mut START: u64 = 0;
 pub(super) static mut INDEX: usize = 0;
 pub(super) static mut SPEED: u32 = 100;
-pub(super) static mut REPEAT: u32 = 1; // zero means continuous playback
+pub(super) static mut REPEAT: u32 = 0; // zero means continuous playback
 pub(super) static mut REMAINING: u32 = 0;
 pub(super) static mut PINNED: bool = true;
 pub(super) static mut DIALOG: bool = false;

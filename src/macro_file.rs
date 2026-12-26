@@ -6,12 +6,7 @@ pub(super) unsafe fn valid(e: Event, prev: u32, hybrid: bool) -> bool {
     match e.kind {
         RELATIVE_MOVE => hybrid && e.c == 0 && (e.a != 0 || e.b != 0),
         POSITION_ANCHOR => hybrid && e.c == 0,
-        1 => {
-            (1..=254).contains(&e.a)
-                && !(0x77..=0x79).contains(&e.a)
-                && (0..=65535).contains(&e.b)
-                && e.c & !0x81 == 0
-        }
+        1 => (1..=254).contains(&e.a) && (0..=65535).contains(&e.b) && e.c & !0x81 == 0,
         0x200 | 0x201 | 0x202 | 0x204 | 0x205 | 0x207 | 0x208 | 0x20a | 0x20e => true,
         0x20b | 0x20c => matches!(e.c >> 16, 1 | 2),
         _ => false,
@@ -35,20 +30,21 @@ pub(super) unsafe fn file_dialog(save: bool) {
     write(addr_of_mut!(PATH).cast::<u16>(), 0);
     let mut f: OpenFile = core::mem::zeroed();
     f.size = size_of::<OpenFile>() as u32;
-    f.owner = MAIN;
+    f.owner = if SETTINGS != 0 { SETTINGS } else { MAIN };
     f.filter = w!("MacroTask macros (*.loop)\0*.loop\0All files\0*.*\0");
     f.filter_index = 1;
     f.file = addr_of_mut!(PATH).cast::<u16>();
     f.max_file = 1024;
     f.default_ext = w!("loop");
     f.flags = 0x80000 | 0x800 | 0x4 | 0x8 | if save { 2 } else { 0x1000 };
+    let previous_dialog = DIALOG;
     DIALOG = true;
     let ok = if save {
         GetSaveFileNameW(&mut f)
     } else {
         GetOpenFileNameW(&mut f)
     };
-    DIALOG = false;
+    DIALOG = previous_dialog;
     if ok == 0 {
         if CommDlgExtendedError() != 0 {
             status(w!("File dialog failed"));
@@ -153,8 +149,10 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     MACRO_HYBRID = hybrid;
     HAS_DURATION = duration_format;
     DURATION = duration;
-    HYBRID = hybrid;
-    mode_label();
     refresh();
-    ready();
+    if SETTINGS != 0 {
+        status(w!("Recording opened"));
+    } else {
+        ready();
+    }
 }

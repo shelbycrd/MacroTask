@@ -1,56 +1,43 @@
 use super::*;
+
 pub(super) unsafe fn status(s: *const u16) {
     SetWindowTextW(STATUS, s);
 }
+
 pub(super) unsafe fn refresh() {
     let idle = MODE == 0;
     EnableWindow(REC, (MODE != 2) as i32);
-    EnableWindow(PLAY, (idle && COUNT > 0 && STOP_HOTKEY) as i32);
-    EnableWindow(STOP, (!idle) as i32);
-    EnableWindow(OPEN, idle as i32);
-    EnableWindow(SAVE, (idle && COUNT > 0) as i32);
-    EnableWindow(SPEED_BTN, idle as i32);
-    EnableWindow(LOOP_BTN, idle as i32);
-    EnableWindow(PIN_BTN, idle as i32);
-    EnableWindow(MOUSE_MODE_BTN, idle as i32);
-    SetWindowTextW(
-        REC,
-        if MODE == 1 {
-            w!("End F8")
-        } else {
-            w!("Record F8")
-        },
+    EnableWindow(
+        PLAY,
+        (MODE == 2 || (idle && COUNT > 0 && STOP_HOTKEY)) as i32,
     );
+    for h in [SPEED_BTN, LOOP_BTN, SETTINGS_BTN] {
+        EnableWindow(h, idle as i32);
+    }
+    SetWindowTextW(REC, if MODE == 1 { w!("Stop") } else { w!("Record") });
+    SetWindowTextW(PLAY, if MODE == 2 { w!("Stop") } else { w!("Play") });
+    InvalidateRect(REC, null(), 0);
+    InvalidateRect(PLAY, null(), 0);
 }
-pub(super) unsafe fn mode_label() {
-    SetWindowTextW(
-        MOUSE_MODE_BTN,
-        if HYBRID { w!("Hybrid") } else { w!("Desktop") },
-    );
-    InvalidateRect(MOUSE_MODE_BTN, null(), 0);
-}
+
 pub(super) unsafe fn ready() {
     if !STOP_HOTKEY {
-        status(w!("F10 busy - play disabled"));
-        return;
+        status(w!("Stop shortcut busy - open Settings"));
+    } else if !HOTKEYS {
+        status(w!("Shortcut busy - open Settings"));
+    } else if COUNT == 0 {
+        status(w!("Ready"));
+    } else {
+        Line::new()
+            .text(b"Ready  |  ")
+            .number(COUNT)
+            .text(if COUNT == 1 { b" event" } else { b" events" })
+            .show();
     }
-    if !HOTKEYS {
-        status(w!("F8/F9 busy - use buttons"));
-        return;
-    }
-    Line::new()
-        .text(if COUNT == 0 {
-            b"Ready  |  "
-        } else if MACRO_HYBRID {
-            b"Hybrid  |  "
-        } else {
-            b"Desktop  |  "
-        })
-        .number(COUNT)
-        .text(if COUNT == 1 { b" event" } else { b" events" })
-        .show();
 }
-pub(super) unsafe fn control(
+
+pub(super) unsafe fn control_on(
+    parent: H,
     class: *const u16,
     title: *const u16,
     id: i32,
@@ -69,7 +56,7 @@ pub(super) unsafe fn control(
         y,
         width,
         height,
-        MAIN,
+        parent,
         id as H,
         INST,
         null_mut(),
@@ -77,6 +64,9 @@ pub(super) unsafe fn control(
     SendMessageW(h, 0x30, LABEL as W, 1);
     h
 }
+
+static INFINITY: [u16; 2] = [0x221e, 0];
+
 pub(super) unsafe fn command(id: u32) {
     if DIALOG {
         return;
@@ -89,7 +79,13 @@ pub(super) unsafe fn command(id: u32) {
                 start_record();
             }
         }
-        102 => start_play(),
+        102 => {
+            if MODE == 2 {
+                finish_play(null());
+            } else {
+                start_play();
+            }
+        }
         103 => {
             if MODE == 1 {
                 end_record();
@@ -97,83 +93,58 @@ pub(super) unsafe fn command(id: u32) {
                 finish_play(null());
             }
         }
-        104 => file_dialog(false),
-        105 => file_dialog(true),
-        106 => {
-            if MODE == 0 {
-                SPEED = match SPEED {
-                    50 => 100,
-                    100 => 200,
-                    200 => 400,
-                    _ => 50,
-                };
-                SetWindowTextW(
-                    SPEED_BTN,
-                    match SPEED {
-                        50 => w!("0.5x"),
-                        100 => w!("1x"),
-                        200 => w!("2x"),
-                        _ => w!("4x"),
-                    },
-                );
-            }
+        106 if MODE == 0 => {
+            SPEED = match SPEED {
+                50 => 100,
+                100 => 200,
+                200 => 400,
+                _ => 50,
+            };
+            SetWindowTextW(
+                SPEED_BTN,
+                match SPEED {
+                    50 => w!("0.5x"),
+                    100 => w!("1x"),
+                    200 => w!("2x"),
+                    _ => w!("4x"),
+                },
+            );
+            InvalidateRect(SPEED_BTN, null(), 0);
         }
-        107 => {
-            if MODE == 0 {
-                REPEAT = match REPEAT {
-                    1 => 2,
-                    2 => 5,
-                    5 => 10,
-                    10 => 0,
-                    _ => 1,
-                };
-                SetWindowTextW(
-                    LOOP_BTN,
-                    match REPEAT {
-                        1 => w!("Once"),
-                        2 => w!("2x"),
-                        5 => w!("5x"),
-                        10 => w!("10x"),
-                        _ => w!("Loop"),
-                    },
-                );
-            }
+        107 if MODE == 0 => {
+            REPEAT = match REPEAT {
+                0 => 1,
+                1 => 2,
+                2 => 5,
+                5 => 10,
+                _ => 0,
+            };
+            SetWindowTextW(
+                LOOP_BTN,
+                match REPEAT {
+                    1 => w!("1x"),
+                    2 => w!("2x"),
+                    5 => w!("5x"),
+                    10 => w!("10x"),
+                    _ => INFINITY.as_ptr(),
+                },
+            );
+            InvalidateRect(LOOP_BTN, null(), 0);
         }
-        108 => {
-            if MODE == 0 {
-                let next = !PINNED;
-                if SetWindowPos(MAIN, if next { -1 } else { -2 }, 0, 0, 0, 0, 0x13) != 0 {
-                    PINNED = next;
-                    SetWindowTextW(PIN_BTN, if PINNED { w!("On") } else { w!("Off") });
-                } else {
-                    status(w!("Could not change pin"));
-                }
-            }
-        }
-        110 if MODE == 0 => {
-            HYBRID = !HYBRID;
-            mode_label();
-            status(if HYBRID {
-                w!("Next record: raw + anchors")
-            } else {
-                w!("Next record: screen pixels")
-            });
-        }
+        108 if MODE == 0 => open_settings(),
         _ => {}
     }
-    if (106..=108).contains(&id) {
-        InvalidateRect([SPEED_BTN, LOOP_BTN, PIN_BTN][id as usize - 106], null(), 0);
-    }
 }
+
 pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
     match m {
         0x2b if l != 0 => {
             draw(&*(l as *const DrawItem));
             1
         }
-
         0x0006 => {
-            if wparam & 0xffff != 0 && l != 0 && l != h {
+            // A settings or file dialog is not the application to replay into.
+            if wparam & 0xffff != 0 && !DIALOG && l != 0 && l != h && GetAncestor(l, 3) != h {
                 PREV = l;
             }
             0
@@ -185,7 +156,9 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
             0
         }
         0x0312 => {
-            command(wparam as u32);
+            if valid_hotkey_message(wparam, l) {
+                command(wparam as u32);
+            }
             0
         }
         0x8001 => {
@@ -207,9 +180,7 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
                 STOPPING = false;
             }
             release_hooks();
-            for i in 101..=103 {
-                UnregisterHotKey(h, i);
-            }
+            unregister_shortcuts();
             DeleteObject(LABEL);
             DeleteObject(ICONS);
             PostQuitMessage(0);
@@ -237,29 +208,15 @@ pub(super) unsafe fn init_controls() {
         0,
         w!("Segoe MDL2 Assets"),
     );
-    let button = |title, id, x, y, width, height| {
-        control(w!("BUTTON"), title, id, x, y, width, height, 0x1000b)
-    };
-    REC = button(w!("Record F8"), 101, 5, 4, 96, 29);
-    PLAY = button(w!("Play F9"), 102, 104, 4, 85, 29);
-    STOP = button(w!("Stop F10"), 103, 192, 4, 87, 29);
-    OPEN = button(w!("Open"), 104, 5, 36, 57, 24);
-    SAVE = button(w!("Save"), 105, 65, 36, 54, 24);
-    SPEED_BTN = button(w!("1x"), 106, 122, 36, 45, 24);
-    LOOP_BTN = button(w!("Once"), 107, 170, 36, 62, 24);
-    PIN_BTN = button(w!("On"), 108, 235, 36, 44, 24);
-    STATUS = control(w!("STATIC"), w!("Ready"), 109, 8, 62, 186, 18, 0x200);
-    MOUSE_MODE_BTN = button(w!("Hybrid"), 110, 198, 62, 81, 19);
-    if REC == 0
-        || PLAY == 0
-        || STOP == 0
-        || OPEN == 0
-        || SAVE == 0
-        || SPEED_BTN == 0
-        || LOOP_BTN == 0
-        || PIN_BTN == 0
-        || MOUSE_MODE_BTN == 0
-        || STATUS == 0
+    let button =
+        |title, id, x, width| control_on(MAIN, w!("BUTTON"), title, id, x, 4, width, 30, 0x1000b);
+    REC = button(w!("Record"), 101, 5, 74);
+    PLAY = button(w!("Play"), 102, 82, 65);
+    SPEED_BTN = button(w!("1x"), 106, 150, 47);
+    LOOP_BTN = button(INFINITY.as_ptr(), 107, 200, 46);
+    SETTINGS_BTN = button(w!("Settings"), 108, 249, 30);
+    STATUS = control_on(MAIN, w!("STATIC"), w!("Ready"), 109, 8, 36, 268, 17, 0x200);
+    if REC == 0 || PLAY == 0 || SPEED_BTN == 0 || LOOP_BTN == 0 || SETTINGS_BTN == 0 || STATUS == 0
     {
         ExitProcess(4);
     }
@@ -267,25 +224,29 @@ pub(super) unsafe fn init_controls() {
 
 static mut LABEL: H = 0;
 static mut ICONS: H = 0;
-// Owner-drawn native buttons retain keyboard focus, click handling and window text.
+
+// One compact row, native keyboard focus and accessibility names. Settings
+// has an icon-only face but keeps its full accessible button name.
 unsafe fn draw(d: &DrawItem) {
-    if !(101..=108).contains(&d.id) && d.id != 110 {
+    if !matches!(d.id, 101 | 102 | 106 | 107 | 108) {
         return;
     }
     let dc = d.dc;
     let disabled = d.state & 4 != 0;
     let pressed = d.state & 1 != 0;
-    let (mut bg, mut ink) = match d.id {
-        101 if MODE == 1 => (0x3531bd, 0xffffff),
-        101 => (0xe5e5ff, 0x3128ad),
-        102 => (0xe2f4dd, 0x365e14),
-        108 if PINNED => (0xfbe7d9, 0x864521),
-        110 if HYBRID => (0xe1f0ed, 0x365d44),
-        _ => (0xffffff, 0x483628),
+    let stopping = (d.id == 101 && MODE == 1) || (d.id == 102 && MODE == 2);
+    let (mut bg, mut ink) = if stopping {
+        (0x3c38c2, 0xffffff)
+    } else {
+        match d.id {
+            101 => (0xece8fc, 0x3026a6),
+            102 => (0xe5f2e3, 0x315820),
+            _ => (0xf8f7f6, 0x403832),
+        }
     };
     if disabled {
         bg = 0xeaeaea;
-        ink = 0x807770;
+        ink = 0x938e89;
     } else if pressed {
         bg = 0x674734;
         ink = 0xffffff;
@@ -296,33 +257,32 @@ unsafe fn draw(d: &DrawItem) {
     let old_mode = SetBkMode(dc, 1);
     let old_color = SetTextColor(dc, ink);
     let old_font = SelectObject(dc, ICONS);
-    let icon = if d.id == 110 {
-        0xe7c9
+    let icon: u16 = if stopping {
+        0xe71a
     } else {
-        [
-            0xe7c8u16,
-            0xe768,
-            0xe71a,
-            0xe8b7,
-            0xe74e,
-            0xec4a,
-            0xe8ee,
-            if PINNED { 0xe77a } else { 0xe718 },
-        ][(d.id - 101) as usize]
+        match d.id {
+            101 => 0xe7c8,
+            102 => 0xe768,
+            106 => 0xec4a,
+            107 => 0xe8ee,
+            _ => 0xe713,
+        }
     };
     let mut r = Rect {
         left: 2,
         top: 0,
-        right: 21,
+        right: if d.id == 108 { d.rect.right - 2 } else { 19 },
         bottom: d.rect.bottom,
     };
     DrawTextW(dc, &icon, 1, &mut r, 0x25);
-    SelectObject(dc, LABEL);
-    let mut label = [0u16; 24];
-    let n = GetWindowTextW(d.window, label.as_mut_ptr(), 24);
-    r.left = 19;
-    r.right = d.rect.right - 2;
-    DrawTextW(dc, label.as_ptr(), n, &mut r, 0x25);
+    if d.id != 108 {
+        SelectObject(dc, LABEL);
+        let mut label = [0u16; 24];
+        let n = GetWindowTextW(d.window, label.as_mut_ptr(), 24);
+        r.left = 18;
+        r.right = d.rect.right - 2;
+        DrawTextW(dc, label.as_ptr(), n, &mut r, 0x25);
+    }
     if d.state & 0x10 != 0 && d.state & 0x200 == 0 {
         DrawFocusRect(dc, &d.rect);
     }
@@ -331,6 +291,7 @@ unsafe fn draw(d: &DrawItem) {
     SetTextColor(dc, old_color);
     SetDCBrushColor(dc, old_bg);
 }
+
 struct Line {
     buf: [u16; 64],
     len: usize,
@@ -359,28 +320,27 @@ impl Line {
         status(self.buf.as_ptr());
     }
 }
+
 pub(super) unsafe fn recording_status(seconds: usize) {
     Line::new()
-        .text(b"Rec  |  ")
+        .text(b"Recording  |  ")
         .number(seconds / 60)
         .text(&[
             58,
             48 + (seconds % 60 / 10) as u8,
             48 + (seconds % 10) as u8,
         ])
-        .text(b"  |  F8 to end")
         .show();
 }
 pub(super) unsafe fn playing_status() {
     if REPEAT == 0 {
-        status(w!("Play  |  Loop  |  F10 stop"));
+        status(w!("Playing  |  Unlimited"));
     } else {
         Line::new()
-            .text(b"Play  |  ")
+            .text(b"Playing  |  ")
             .number((REPEAT - REMAINING + 1) as usize)
             .text(b"/")
             .number(REPEAT as usize)
-            .text(b"  |  F10 stop")
             .show();
     }
 }

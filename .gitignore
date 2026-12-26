@@ -12,6 +12,7 @@
 *.loop
 
 # Local configuration and credentials
+MacroTask.settings
 .env
 .env.*
 !.env.example

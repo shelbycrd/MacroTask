@@ -101,7 +101,11 @@ pub(super) unsafe fn start_play() {
         return;
     }
     if !STOP_HOTKEY {
-        status(w!("F10 busy - play disabled"));
+        status(w!("Stop shortcut busy - open Settings"));
+        return;
+    }
+    if macro_uses_shortcut() {
+        status(w!("Macro uses a shortcut - change binding"));
         return;
     }
     if GetForegroundWindow() == MAIN && PREV != 0 && IsWindow(PREV) != 0 {
@@ -124,6 +128,9 @@ pub(super) unsafe fn dispatch_event(e: Event) -> bool {
         }
         let up = e.c & 0x80 != 0;
         let ext = e.c & 1;
+        if !up && would_trigger_shortcut(e.a as u32) {
+            return false;
+        }
         if !send_key(e.a as u16, e.b as u16, ext | if up { 2 } else { 0 }) {
             return false;
         }

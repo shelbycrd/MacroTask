@@ -17,6 +17,13 @@ pub(super) struct Rect {
     pub(super) bottom: i32,
 }
 #[repr(C)]
+pub(super) struct MonitorInfo {
+    pub size: u32,
+    pub monitor: Rect,
+    pub work: Rect,
+    pub flags: u32,
+}
+#[repr(C)]
 pub(super) struct Msg {
     pub(super) hwnd: H,
     pub(super) message: u32,
@@ -188,6 +195,11 @@ extern "system" {
     pub(super) fn CallNextHookEx(h: H, c: i32, w: W, l: L) -> L;
     pub(super) fn RegisterHotKey(h: H, id: i32, mods: u32, vk: u32) -> i32;
     pub(super) fn UnregisterHotKey(h: H, id: i32) -> i32;
+    pub(super) fn GetAsyncKeyState(vk: i32) -> i16;
+    pub(super) fn GetWindowRect(h: H, r: *mut Rect) -> i32;
+    pub(super) fn MonitorFromWindow(h: H, flags: u32) -> H;
+    pub(super) fn GetMonitorInfoW(monitor: H, info: *mut MonitorInfo) -> i32;
+    pub(super) fn SetFocus(h: H) -> H;
     pub(super) fn GetForegroundWindow() -> H;
     pub(super) fn SetForegroundWindow(h: H) -> i32;
     pub(super) fn WindowFromPhysicalPoint(p: Point) -> H;
@@ -215,6 +227,7 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     pub(super) fn GetModuleHandleW(name: *const u16) -> H;
+    pub(super) fn GetModuleFileNameW(module: H, path: *mut u16, size: u32) -> u32;
     pub(super) fn QueryPerformanceCounter(v: *mut i64) -> i32;
     pub(super) fn QueryPerformanceFrequency(v: *mut i64) -> i32;
     pub(super) fn GetTickCount() -> u32;
@@ -231,6 +244,15 @@ extern "system" {
     pub(super) fn ReadFile(h: H, buf: *mut u8, len: u32, n: *mut u32, over: *mut u8) -> i32;
     pub(super) fn WriteFile(h: H, buf: *const u8, len: u32, n: *mut u32, over: *mut u8) -> i32;
     pub(super) fn CloseHandle(h: H) -> i32;
+}
+#[repr(C)]
+pub(super) struct CommonControls {
+    pub size: u32,
+    pub classes: u32,
+}
+#[link(name = "comctl32")]
+extern "system" {
+    pub(super) fn InitCommonControlsEx(controls: *const CommonControls) -> i32;
 }
 #[link(name = "gdi32")]
 extern "system" {

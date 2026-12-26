@@ -31,13 +31,14 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
         left: 0,
         top: 0,
         right: 284,
-        bottom: 82,
+        bottom: 54,
     };
     if AdjustWindowRectEx(&mut bounds, 0x00ca0000, 0, 8) == 0 {
         ExitProcess(3);
     }
+    load_settings();
     MAIN = CreateWindowExW(
-        8,
+        if PINNED { 8 } else { 0 },
         w!("MacroTaskWindow"),
         w!("MacroTask"),
         0x00ca0000,
@@ -54,11 +55,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
         ExitProcess(3);
     }
     init_controls();
-    let a = RegisterHotKey(MAIN, 101, 0x4000, 0x77);
-    let b = RegisterHotKey(MAIN, 102, 0x4000, 0x78);
-    let c = RegisterHotKey(MAIN, 103, 0x4000, 0x79);
-    STOP_HOTKEY = c != 0;
-    HOTKEYS = a != 0 && b != 0 && c != 0;
+    register_shortcuts(BINDINGS);
     refresh();
     ShowWindow(MAIN, 5);
     UpdateWindow(MAIN);
@@ -76,12 +73,20 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
                 && MODE == 1
                 && !DIALOG
                 && matches!(msg.w, 101 | 103)
+                && valid_hotkey_message(msg.w, msg.l)
             {
                 end_record_at(msg.time);
                 complete_recording();
                 continue;
             }
-            if msg.message == 0x100 && msg.w == 9 && IsDialogMessageW(MAIN, &mut msg) != 0 {
+            if SETTINGS != 0 && msg.message == 0x100 && msg.w == 0x1b {
+                close_settings();
+                continue;
+            }
+            if msg.message == 0x100
+                && msg.w == 9
+                && IsDialogMessageW(if SETTINGS != 0 { SETTINGS } else { MAIN }, &mut msg) != 0
+            {
                 continue;
             }
             // MSG.pt is the cursor snapshot when this packet was posted, not
