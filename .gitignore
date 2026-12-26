@@ -1,0 +1,38 @@
+# Rust build output and packaged executables
+/target/
+/dist/
+*.exe
+*.pdb
+*.dll
+*.lib
+*.obj
+*.ilk
+
+# Recorded input (may contain private information)
+*.loop
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+/.cargo/credentials
+/.cargo/credentials.toml
+*.pem
+*.key
+
+# Editor and OS metadata
+/.vs/
+/.vscode/
+/.idea/
+*.user
+*.suo
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Temporary files, diagnostics and local archives
+*.tmp
+*.log
+*.bak
+*.zip
