@@ -126,14 +126,20 @@ pub(super) unsafe fn dispatch_event(e: Event) -> bool {
         }
         return true;
     }
-    if SetCursorPos(e.a, e.b) == 0 {
+    // MSLLHOOKSTRUCT.pt already supplies physical desktop pixels, including negative origins.
+    if SetPhysicalCursorPos(e.a, e.b) == 0 {
         return false;
     }
     if e.kind == 0x200 {
         return true;
     }
     // Stop rather than interacting with our own controls.
-    if GetAncestor(WindowFromPoint(Point { x: e.a, y: e.b }), 2) == MAIN {
+    if GetAncestor(WindowFromPhysicalPoint(Point { x: e.a, y: e.b }), 2) == MAIN {
+        return false;
+    }
+    // Cursor clipping or a missing monitor can redirect a successful move.
+    let mut actual = Point { x: 0, y: 0 };
+    if GetPhysicalCursorPos(&mut actual) == 0 || actual.x != e.a || actual.y != e.b {
         return false;
     }
     let (flag, data, down, up) = match e.kind {
@@ -191,7 +197,7 @@ pub(super) unsafe fn playback_tick() -> u32 {
             return (due - n).min(1000) as u32;
         }
         if !dispatch_event(e) {
-            finish_play(w!("Playback stopped: input blocked"));
+            finish_play(w!("Stopped: target missed or input blocked"));
             return u32::MAX;
         }
         INDEX += 1;

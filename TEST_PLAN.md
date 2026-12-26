@@ -44,3 +44,11 @@ Use a harmless test target (a fresh Notepad document or a dedicated input logger
 ## Performance reporting
 
 Run benchmark.ps1 on an interactive Windows x64 desktop without other recorder instances. Startup is elapsed wall clock from process launch until the process exposes a main window, not cold boot or exact first paint. CPU is total process CPU delta / wall time / logical processor count; memory is working set and private bytes after a quiet settling period. Script uses multiple launches; baseline comparison is optional and only for a user-provided local TinyTask executable. Note hardware, Windows version, run count, and sample duration. The 36,352-byte reference is a goal, not a verified baseline.
+
+## Physical cursor update
+
+The new offline build is 15,872 bytes. Earlier startup and memory figures above describe the preceding build. Simulated checks verify absolute moves, button events and scrolling from two starting positions, including negative coordinates. Clipped positioning suppresses the click. Desktop validation was blocked by Windows error 5 (access denied) on SetPhysicalCursorPos in the managed shell. To run the opt-in movement-only check after compiling the tests, release the mouse buttons and run:
+
+    .\target\checks.exe --ignored physical_pixel_roundtrip --nocapture
+
+For live acceptance, record a click on a fixed marker in a disposable drawing. Start playback from opposite corners and compare the landing pixels at each display scaling setting. Use a fresh recording after changing the display layout.

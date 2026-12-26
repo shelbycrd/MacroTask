@@ -10,14 +10,24 @@ pub(super) unsafe fn SendInput(_: u32, _: *const Input, _: i32) -> u32 {
     SENT += 1;
     1
 }
-pub(super) unsafe fn SetCursorPos(_: i32, _: i32) -> i32 {
+static mut CURSOR: Point = Point { x: 0, y: 0 };
+static mut CLIPPED: bool = false;
+pub(super) unsafe fn GetPhysicalCursorPos(out: *mut Point) -> i32 {
+    out.write(CURSOR);
+    1
+}
+pub(super) unsafe fn SetPhysicalCursorPos(x: i32, y: i32) -> i32 {
+    CURSOR = Point {
+        x: if CLIPPED { 0 } else { x },
+        y,
+    };
     MOVED += 1;
     1
 }
 pub(super) fn GetForegroundWindow() -> H {
     1
 }
-pub(super) fn WindowFromPoint(_: Point) -> H {
+pub(super) fn WindowFromPhysicalPoint(_: Point) -> H {
     1
 }
 pub(super) fn GetAncestor(_: H, _: u32) -> H {
@@ -70,6 +80,38 @@ fn reject_reserved_keys_and_invalid_fields() {
 #[test]
 fn record_store_replay_and_interrupt() {
     unsafe {
+        for (x, y) in [(0, 0), (1537, 863), (-1920, -1), (3839, 2159)] {
+            let movement = Event {
+                kind: 0x200,
+                t: 0,
+                a: x,
+                b: y,
+                c: 0,
+            };
+            for start in [Point { x: 10, y: 17 }, Point { x: -600, y: 990 }] {
+                CURSOR = start;
+                assert!(dispatch_event(movement));
+                assert!(CURSOR.x == x && CURSOR.y == y);
+                for kind in [0x201, 0x202, 0x20a] {
+                    CURSOR = start;
+                    assert!(dispatch_event(Event { kind, ..movement }));
+                    assert!(CURSOR.x == x && CURSOR.y == y);
+                }
+            }
+        }
+        CLIPPED = true;
+        let before = SENT;
+        assert!(!dispatch_event(Event {
+            kind: 0x201,
+            t: 0,
+            a: 123,
+            b: 300,
+            c: 0
+        }));
+        assert!(SENT == before);
+        CLIPPED = false;
+        SENT = 0;
+        MOVED = 0;
         let k = KeyboardHook {
             vk: 65,
             scan: 30,
@@ -192,5 +234,48 @@ fn record_store_replay_and_interrupt() {
         CLOCK += MAX_MS as u64;
         playback_tick();
         assert!(MODE == 0);
+    }
+}
+
+// Explicit desktop smoke test. No clicks, keys, hooks or file access.
+#[test]
+#[ignore = "briefly moves and restores the physical pointer"]
+fn physical_pixel_roundtrip() {
+    extern "system" {
+        fn GetAsyncKeyState(vk: i32) -> i16;
+    }
+    unsafe {
+        let mut original = Point { x: 0, y: 0 };
+        assert_ne!(win32::GetPhysicalCursorPos(&mut original), 0);
+        let mut result = Vec::new();
+        let mut moved = false;
+        let mut failure = None;
+        for (x, y) in [(91, 83), (517, 311), (246, 389), (91, 83), (517, 311)] {
+            if [1, 2, 4, 5, 6].iter().any(|&k| GetAsyncKeyState(k) < 0) {
+                break;
+            }
+            let mut p = Point { x: 0, y: 0 };
+            if win32::SetPhysicalCursorPos(x, y) == 0 {
+                failure = Some(std::io::Error::last_os_error());
+                break;
+            }
+            moved = true;
+            if win32::GetPhysicalCursorPos(&mut p) == 0 {
+                break;
+            }
+            result.push(((x, y), (p.x, p.y)));
+        }
+        if moved {
+            assert_ne!(win32::SetPhysicalCursorPos(original.x, original.y), 0);
+        }
+        assert!(
+            failure.is_none(),
+            "Windows cursor positioning failed: {failure:?}"
+        );
+        println!("{result:?}");
+        assert_eq!(result.len(), 5);
+        for (expected, observed) in result {
+            assert_eq!(expected, observed);
+        }
     }
 }

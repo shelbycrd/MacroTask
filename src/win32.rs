@@ -154,10 +154,11 @@ extern "system" {
     pub(super) fn UnregisterHotKey(h: H, id: i32) -> i32;
     pub(super) fn GetForegroundWindow() -> H;
     pub(super) fn SetForegroundWindow(h: H) -> i32;
-    pub(super) fn WindowFromPoint(p: Point) -> H;
+    pub(super) fn WindowFromPhysicalPoint(p: Point) -> H;
     pub(super) fn GetAncestor(h: H, flag: u32) -> H;
     pub(super) fn IsWindow(h: H) -> i32;
-    pub(super) fn SetCursorPos(x: i32, y: i32) -> i32;
+    pub(super) fn GetPhysicalCursorPos(point: *mut Point) -> i32;
+    pub(super) fn SetPhysicalCursorPos(x: i32, y: i32) -> i32;
     pub(super) fn SetWindowPos(h: H, after: H, x: i32, y: i32, cx: i32, cy: i32, flags: u32)
         -> i32;
     pub(super) fn SendInput(n: u32, input: *const Input, size: i32) -> u32;

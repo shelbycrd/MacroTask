@@ -44,7 +44,7 @@ pub(super) unsafe extern "system" fn key_hook(code: i32, _w: W, l: L) -> L {
 pub(super) unsafe extern "system" fn mouse_hook(code: i32, w: W, l: L) -> L {
     if code == 0 && MODE == 1 && (0x200..=0x20e).contains(&w) {
         let m = &*(l as *const MouseHook);
-        if m.flags & 1 == 0 && GetAncestor(WindowFromPoint(m.pt), 2) != MAIN {
+        if m.flags & 1 == 0 && GetAncestor(WindowFromPhysicalPoint(m.pt), 2) != MAIN {
             match w {
                 0x200 | 0x201 | 0x202 | 0x204 | 0x205 | 0x207 | 0x208 | 0x20a | 0x20b | 0x20c
                 | 0x20e => record_event(w as u32, m.pt.x, m.pt.y, m.data),

@@ -4,7 +4,7 @@ A compact, portable Windows x64 macro recorder built in Rust using native Win32 
 
 ## Build status
 
-Early development (v0.1.0). Offline release builds now succeed using Rust stable x64 MSVC. The compact build measures 15,360 bytes (15 KiB). Live playback and stop latency remain unverified. See [test results](TEST_PLAN.md). The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
+Early development (v0.1.0). Offline release builds now succeed using Rust stable x64 MSVC. The compact build measures 15,872 bytes (15.5 KiB). Live playback and stop latency remain unverified. See [test results](TEST_PLAN.md). The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
 
 ## Prerequisites (Windows x64)
 
@@ -48,7 +48,7 @@ The repeat count is a compact preset selector, not a custom numeric input. Fixed
 ## Architecture and limits
 
 - Single native Windows message-loop thread; low-level Win32 hooks are installed only while recording. Hooks ignore other injected input and MacroTask's own controls.
-- QueryPerformanceCounter calculates millisecond event offsets. Native SendInput replays keys and mouse actions; SetCursorPos repositions the cursor. Wait-based scheduling avoids idle busy polling.
+- QueryPerformanceCounter calculates millisecond event offsets. Native SendInput replays keys and mouse actions; SetPhysicalCursorPos replays absolute desktop pixels, independent of the starting pointer position. Before a button or wheel event, GetPhysicalCursorPos checks that the pointer reached the recorded pixel. A mismatch stops playback and triggers held-input cleanup. Keep monitor layout and target locations fixed. Wait-based scheduling avoids idle busy polling.
 - Up to 100,000 events and 24 hours per recording. The 2 MB capture buffer is allocated before recording or on load. File validation uses a temporary buffer and only replaces the active recording after validation.
 - Playback tracks synthetic held inputs and attempts to release them on stop, failure, loop completion or clean shutdown. OS input restrictions, crashes, loss of focus, and abrupt termination can prevent cleanup. It cannot guarantee release under those conditions.
 - Global screen coordinates are not semantic UI selectors; moving windows, changing DPI or displays, and unexpected dialogs can change the result. Mouse movements and keystrokes targeted at the application's own interface are intentionally excluded.
