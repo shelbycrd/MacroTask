@@ -7,6 +7,11 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
         ExitProcess(1);
     }
     FREQ = freq;
+    // Establish a physical screen coordinate space before creating any HWNDs.
+    // PMv2 is preferred; PMv1 is the fallback on earlier Windows 10 builds.
+    if SetProcessDpiAwarenessContext(-4) == 0 {
+        SetProcessDpiAwarenessContext(-3);
+    }
     let c = WndClass {
         style: 0,
         proc: Some(wnd),
@@ -68,6 +73,11 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
             }
             if msg.message == 0x100 && msg.w == 9 && IsDialogMessageW(MAIN, &mut msg) != 0 {
                 continue;
+            }
+            // MSG.pt is the cursor snapshot when this packet was posted, not
+            // the potentially newer cursor position when we handle it.
+            if msg.message == 0xff && msg.hwnd == MAIN {
+                raw_message(msg.l, msg.pt, msg.time);
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

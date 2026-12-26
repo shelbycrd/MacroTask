@@ -1,6 +1,8 @@
 use super::*;
 pub(super) const MAX: usize = 100_000;
 pub(super) const MAX_MS: u32 = 86_400_000;
+pub(super) const RELATIVE_MOVE: u32 = 2;
+pub(super) const POSITION_ANCHOR: u32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -25,6 +27,10 @@ pub(super) static mut INST: H = 0;
 pub(super) static mut PREV: H = 0;
 pub(super) static mut KEY_HOOK: H = 0;
 pub(super) static mut MOUSE_HOOK: H = 0;
+pub(super) static mut RAW_REGISTERED: bool = false;
+pub(super) static mut HYBRID: bool = true; // selection for the next recording
+pub(super) static mut MACRO_HYBRID: bool = false; // encoding of the active recording
+pub(super) static mut MOUSE_MODE_BTN: H = 0;
 pub(super) static mut REC: H = 0;
 pub(super) static mut PLAY: H = 0;
 pub(super) static mut STOP: H = 0;

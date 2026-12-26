@@ -12,6 +12,7 @@ pub(super) unsafe fn refresh() {
     EnableWindow(SPEED_BTN, idle as i32);
     EnableWindow(LOOP_BTN, idle as i32);
     EnableWindow(PIN_BTN, idle as i32);
+    EnableWindow(MOUSE_MODE_BTN, idle as i32);
     SetWindowTextW(
         REC,
         if MODE == 1 {
@@ -21,17 +22,30 @@ pub(super) unsafe fn refresh() {
         },
     );
 }
+pub(super) unsafe fn mode_label() {
+    SetWindowTextW(
+        MOUSE_MODE_BTN,
+        if HYBRID { w!("Hybrid") } else { w!("Desktop") },
+    );
+    InvalidateRect(MOUSE_MODE_BTN, null(), 0);
+}
 pub(super) unsafe fn ready() {
     if !STOP_HOTKEY {
-        status(w!("F10 unavailable - playback disabled"));
+        status(w!("F10 busy - play disabled"));
         return;
     }
     if !HOTKEYS {
-        status(w!("F8 or F9 busy - use buttons"));
+        status(w!("F8/F9 busy - use buttons"));
         return;
     }
     Line::new()
-        .text(b"Ready  |  ")
+        .text(if COUNT == 0 {
+            b"Ready  |  "
+        } else if MACRO_HYBRID {
+            b"Hybrid  |  "
+        } else {
+            b"Desktop  |  "
+        })
         .number(COUNT)
         .text(if COUNT == 1 { b" event" } else { b" events" })
         .show();
@@ -136,6 +150,15 @@ pub(super) unsafe fn command(id: u32) {
                 }
             }
         }
+        110 if MODE == 0 => {
+            HYBRID = !HYBRID;
+            mode_label();
+            status(if HYBRID {
+                w!("Next record: raw + anchors")
+            } else {
+                w!("Next record: screen pixels")
+            });
+        }
         _ => {}
     }
     if (106..=108).contains(&id) {
@@ -222,7 +245,8 @@ pub(super) unsafe fn init_controls() {
     SPEED_BTN = button(w!("1x"), 106, 122, 36, 45, 24);
     LOOP_BTN = button(w!("Once"), 107, 170, 36, 62, 24);
     PIN_BTN = button(w!("On"), 108, 235, 36, 44, 24);
-    STATUS = control(w!("STATIC"), w!("Ready"), 109, 8, 62, 270, 18, 0x200);
+    STATUS = control(w!("STATIC"), w!("Ready"), 109, 8, 62, 186, 18, 0x200);
+    MOUSE_MODE_BTN = button(w!("Hybrid"), 110, 198, 62, 81, 19);
     if REC == 0
         || PLAY == 0
         || STOP == 0
@@ -231,6 +255,7 @@ pub(super) unsafe fn init_controls() {
         || SPEED_BTN == 0
         || LOOP_BTN == 0
         || PIN_BTN == 0
+        || MOUSE_MODE_BTN == 0
         || STATUS == 0
     {
         ExitProcess(4);
@@ -241,7 +266,7 @@ static mut LABEL: H = 0;
 static mut ICONS: H = 0;
 // Owner-drawn native buttons retain keyboard focus, click handling and window text.
 unsafe fn draw(d: &DrawItem) {
-    if !(101..=108).contains(&d.id) {
+    if !(101..=108).contains(&d.id) && d.id != 110 {
         return;
     }
     let dc = d.dc;
@@ -252,6 +277,7 @@ unsafe fn draw(d: &DrawItem) {
         101 => (0xe5e5ff, 0x3128ad),
         102 => (0xe2f4dd, 0x365e14),
         108 if PINNED => (0xfbe7d9, 0x864521),
+        110 if HYBRID => (0xe1f0ed, 0x365d44),
         _ => (0xffffff, 0x483628),
     };
     if disabled {
@@ -267,16 +293,20 @@ unsafe fn draw(d: &DrawItem) {
     let old_mode = SetBkMode(dc, 1);
     let old_color = SetTextColor(dc, ink);
     let old_font = SelectObject(dc, ICONS);
-    let icon = [
-        0xe7c8u16,
-        0xe768,
-        0xe71a,
-        0xe8b7,
-        0xe74e,
-        0xec4a,
-        0xe8ee,
-        if PINNED { 0xe77a } else { 0xe718 },
-    ][(d.id - 101) as usize];
+    let icon = if d.id == 110 {
+        0xe7c9
+    } else {
+        [
+            0xe7c8u16,
+            0xe768,
+            0xe71a,
+            0xe8b7,
+            0xe74e,
+            0xec4a,
+            0xe8ee,
+            if PINNED { 0xe77a } else { 0xe718 },
+        ][(d.id - 101) as usize]
+    };
     let mut r = Rect {
         left: 2,
         top: 0,
@@ -328,26 +358,26 @@ impl Line {
 }
 pub(super) unsafe fn recording_status(seconds: usize) {
     Line::new()
-        .text(b"Recording  |  ")
+        .text(b"Rec  |  ")
         .number(seconds / 60)
         .text(&[
             58,
             48 + (seconds % 60 / 10) as u8,
             48 + (seconds % 10) as u8,
         ])
-        .text(b"  |  F8 to finish")
+        .text(b"  |  F8 to end")
         .show();
 }
 pub(super) unsafe fn playing_status() {
     if REPEAT == 0 {
-        status(w!("Playing  |  Loop  |  F10 to stop"));
+        status(w!("Play  |  Loop  |  F10 stop"));
     } else {
         Line::new()
-            .text(b"Playing  |  Run ")
+            .text(b"Play  |  ")
             .number((REPEAT - REMAINING + 1) as usize)
             .text(b"/")
             .number(REPEAT as usize)
-            .text(b"  |  F10 to stop")
+            .text(b"  |  F10 stop")
             .show();
     }
 }

@@ -55,6 +55,42 @@ pub(super) struct MouseHook {
     pub(super) time: u32,
     pub(super) extra: usize,
 }
+// RAWINPUTHEADER + RAWMOUSE, x64 Win32 ABI. The mouse button union is
+// represented by its two USHORT members, with the required alignment pad.
+#[repr(C)]
+pub(super) struct RawDevice {
+    pub usage_page: u16,
+    pub usage: u16,
+    pub flags: u32,
+    pub target: H,
+}
+#[repr(C)]
+pub(super) struct RawHeader {
+    pub kind: u32,
+    pub size: u32,
+    pub device: H,
+    pub wparam: W,
+}
+#[repr(C)]
+pub(super) struct RawMouse {
+    pub flags: u16,
+    pub pad: u16,
+    pub buttons: u16,
+    pub button_data: u16,
+    pub raw_buttons: u32,
+    pub dx: i32,
+    pub dy: i32,
+    pub extra: u32,
+}
+#[repr(C)]
+pub(super) struct RawInput {
+    pub header: RawHeader,
+    pub mouse: RawMouse,
+}
+const _: [(); 16] = [(); size_of::<RawDevice>()];
+const _: [(); 24] = [(); size_of::<RawHeader>()];
+const _: [(); 24] = [(); size_of::<RawMouse>()];
+const _: [(); 48] = [(); size_of::<RawInput>()];
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(super) struct KeyInput {
@@ -159,6 +195,15 @@ extern "system" {
     pub(super) fn IsWindow(h: H) -> i32;
     pub(super) fn GetPhysicalCursorPos(point: *mut Point) -> i32;
     pub(super) fn SetPhysicalCursorPos(x: i32, y: i32) -> i32;
+    pub(super) fn RegisterRawInputDevices(devices: *const RawDevice, count: u32, size: u32) -> i32;
+    pub(super) fn GetRawInputData(
+        input: H,
+        command: u32,
+        data: *mut u8,
+        size: *mut u32,
+        header_size: u32,
+    ) -> u32;
+    pub(super) fn SetProcessDpiAwarenessContext(context: H) -> i32;
     pub(super) fn SetWindowPos(h: H, after: H, x: i32, y: i32, cx: i32, cy: i32, flags: u32)
         -> i32;
     pub(super) fn SendInput(n: u32, input: *const Input, size: i32) -> u32;
@@ -172,6 +217,7 @@ extern "system" {
     pub(super) fn GetModuleHandleW(name: *const u16) -> H;
     pub(super) fn QueryPerformanceCounter(v: *mut i64) -> i32;
     pub(super) fn QueryPerformanceFrequency(v: *mut i64) -> i32;
+    pub(super) fn GetTickCount() -> u32;
     pub(super) fn ExitProcess(code: u32) -> !;
     pub(super) fn CreateFileW(
         name: *const u16,

@@ -1,4 +1,4 @@
-# MacroTask 0.1.0 — Verification and acceptance plan
+# MacroTask 0.2.0 - Verification and acceptance plan
 
 ## Actual verification (2026-12-26)
 
@@ -52,3 +52,30 @@ The new offline build is 15,872 bytes. Earlier startup and memory figures above 
     .\target\checks.exe --ignored physical_pixel_roundtrip --nocapture
 
 For live acceptance, record a click on a fixed marker in a disposable drawing. Start playback from opposite corners and compare the landing pixels at each display scaling setting. Use a fresh recording after changing the display layout.
+
+## Hybrid engine update (v0.2.0, 2026-12-26)
+
+| Check | Result |
+|---|---|
+| Offline release build and cargo check | Pass; 17,920 bytes (17.5 KiB), zero external crates |
+| Raw Win32 structures | x64 compile-time size assertions for RAWINPUTDEVICE, RAWINPUTHEADER, RAWMOUSE and RAWINPUT |
+| Capture lifecycle | Simulated registration, failure preserving existing macro, stop/unregistration, ignored packets while idle and zero-device packets |
+| Raw motion | Simulated signed X/Y when cursor remains at (0,0); non-relative devices handled as absolute screen points; initial, burst and final anchors |
+| Button/wheel capture | Simulated movement followed by button-down, release and negative wheel; no duplicated mouse-hook events in Hybrid |
+| Relative playback | Assert signed dx/dy and MOVE + MOVE_NOCOALESCE flags without cursor teleport; anchor at valid origin; repeat and stop during held button simulated |
+| File compatibility | LOP1 round-trip and validation retained; LOP2 round-trip, rejection of LOP2 events in LOP1, malformed input preserves active recording |
+| Live startup and idle | Five launches and clean shutdowns; benchmark below |
+| Live raw capture, movement and camera fidelity | Pending on interactive desktop; previous managed-shell physical-pointer smoke test denied by Windows (error 5) |
+
+The isolated suite contains two passing tests, with many assertions, and one opt-in desktop movement test skipped. The simulated suite does not establish live capture/replay fidelity. Hybrid uses a single WM_INPUT mouse stream to keep motion and mouse button ordering, using MSG.pt for the screen anchor. Keyboard hook messages arrive through a separate path and rapid cross-device timing must be checked in a live test.
+
+### Hybrid live acceptance (pending)
+
+1. Open a fresh disposable drawing or input logger. Select Hybrid, focus target, position the cursor at a known point, and press F8. Move in a square, click and drag, pause, move again, and press F8. Replay from two different initial positions. Inspect the path, final coordinate, click positions, drag state and wheel directions. Repeat with Desktop mode and compare.
+2. In a compatible application with cursor-lock/camera controls, record an intentional camera turn in Hybrid and replay from the same camera orientation and sensitivity. Check direction, angle, speed, and mouse-down/up ordering, including drag-to-turn and simultaneous keyboard movement. Compare against the Desktop mode. Do not use a protected target or attempt to bypass input restrictions.
+3. Repeat with speed presets, loop interruption, low/high mouse polling rates and display scaling, negative multi-monitor origins and an absolute device if available. Observe record-buffer exhaustion with sustained high-rate input and verify F10 stops safely. Test touchpad input; choose Desktop if raw packets lack a usable device handle.
+4. Validate switching the new mode button while idle and that playback follows the macro's stored event kinds, irrespective of the next-record selection. Confirm old LOP1 files load and new LOP2 files round-trip. Inspect the 284 x 82 client layout at all scaling levels.
+
+### Measured v0.2.0 benchmark
+
+Windows 10.0.26300, 12 logical processors; five launches, three seconds of idle sampling per launch. All five windows opened and closed cleanly. Startup samples: 394.61, 157.79, 127.60, 152.16, 172.32 ms. Median startup: 157.79 ms; median working set: 9,924,608 bytes (9.46 MiB); median private memory: 1,802,240 bytes (1.72 MiB); normalized idle CPU: 0.0000% at sampling precision. These are short idle-only measurements, not recording/playback CPU or long-term performance. SHA-256: `D223AFB5D9A8161213D1E8FC9B0D912CCC7DA61491EAA9D9BECA94CBAFF0F5ED`.

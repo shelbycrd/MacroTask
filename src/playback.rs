@@ -16,12 +16,15 @@ pub(super) unsafe fn send_key(vk: u16, scan: u16, flags: u32) -> bool {
     SendInput(1, &input, size_of::<Input>() as i32) == 1
 }
 pub(super) unsafe fn send_mouse(flags: u32, data: u32) -> bool {
+    send_mouse_motion(flags, data, 0, 0)
+}
+unsafe fn send_mouse_motion(flags: u32, data: u32, dx: i32, dy: i32) -> bool {
     let input = Input {
         kind: 0,
         data: InputData {
             mouse: MouseInput {
-                dx: 0,
-                dy: 0,
+                dx,
+                dy,
                 data,
                 flags,
                 time: 0,
@@ -30,6 +33,16 @@ pub(super) unsafe fn send_mouse(flags: u32, data: u32) -> bool {
         },
     };
     SendInput(1, &input, size_of::<Input>() as i32) == 1
+}
+unsafe fn position_exact(x: i32, y: i32) -> bool {
+    let mut actual = Point { x: 0, y: 0 };
+    if GetPhysicalCursorPos(&mut actual) != 0 && actual.x == x && actual.y == y {
+        return true; // Do not warp a locked cursor already at its anchor.
+    }
+    SetPhysicalCursorPos(x, y) != 0
+        && GetPhysicalCursorPos(&mut actual) != 0
+        && actual.x == x
+        && actual.y == y
 }
 pub(super) unsafe fn release_inputs() -> bool {
     let mut ok = true;
@@ -76,7 +89,7 @@ pub(super) unsafe fn finish_play(message: *const u16) {
     }
     refresh();
     if !released {
-        status(w!("Release blocked; check held inputs"));
+        status(w!("Release blocked; check inputs"));
     } else if message.is_null() {
         ready();
     } else {
@@ -88,7 +101,7 @@ pub(super) unsafe fn start_play() {
         return;
     }
     if !STOP_HOTKEY {
-        status(w!("F10 unavailable: playback disabled"));
+        status(w!("F10 busy - play disabled"));
         return;
     }
     if GetForegroundWindow() == MAIN && PREV != 0 && IsWindow(PREV) != 0 {
@@ -126,20 +139,24 @@ pub(super) unsafe fn dispatch_event(e: Event) -> bool {
         }
         return true;
     }
-    // MSLLHOOKSTRUCT.pt already supplies physical desktop pixels, including negative origins.
-    if SetPhysicalCursorPos(e.a, e.b) == 0 {
-        return false;
+    if e.kind == RELATIVE_MOVE {
+        // Signed device movement, not a cursor teleport. Prevent the system
+        // from coalescing adjacent WM_MOUSEMOVE messages during replay.
+        return send_mouse_motion(0x2001, 0, e.a, e.b);
     }
+    if e.kind == POSITION_ANCHOR {
+        return position_exact(e.a, e.b);
+    }
+    // MSLLHOOKSTRUCT.pt already supplies physical desktop pixels, including negative origins.
     if e.kind == 0x200 {
-        return true;
+        return SetPhysicalCursorPos(e.a, e.b) != 0;
     }
     // Stop rather than interacting with our own controls.
     if GetAncestor(WindowFromPhysicalPoint(Point { x: e.a, y: e.b }), 2) == MAIN {
         return false;
     }
     // Cursor clipping or a missing monitor can redirect a successful move.
-    let mut actual = Point { x: 0, y: 0 };
-    if GetPhysicalCursorPos(&mut actual) == 0 || actual.x != e.a || actual.y != e.b {
+    if !position_exact(e.a, e.b) {
         return false;
     }
     let (flag, data, down, up) = match e.kind {
@@ -197,7 +214,7 @@ pub(super) unsafe fn playback_tick() -> u32 {
             return (due - n).min(1000) as u32;
         }
         if !dispatch_event(e) {
-            finish_play(w!("Stopped: target missed or input blocked"));
+            finish_play(w!("Target missed / input blocked"));
             return u32::MAX;
         }
         INDEX += 1;
@@ -209,7 +226,7 @@ pub(super) unsafe fn playback_tick() -> u32 {
             return u32::MAX;
         }
         if !release_inputs() {
-            finish_play(w!("Release blocked; check held inputs"));
+            finish_play(w!("Release blocked; check inputs"));
             return u32::MAX;
         }
         {

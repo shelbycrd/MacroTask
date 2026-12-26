@@ -1,9 +1,11 @@
 use super::*;
-pub(super) unsafe fn valid(e: Event, prev: u32) -> bool {
+pub(super) unsafe fn valid(e: Event, prev: u32, hybrid: bool) -> bool {
     if e.t < prev || e.t > MAX_MS {
         return false;
     }
     match e.kind {
+        RELATIVE_MOVE => hybrid && e.c == 0 && (e.a != 0 || e.b != 0),
+        POSITION_ANCHOR => hybrid && e.c == 0,
         1 => {
             (1..=254).contains(&e.a)
                 && !(0x77..=0x79).contains(&e.a)
@@ -24,6 +26,7 @@ pub(super) unsafe fn write_exact(h: H, buf: *const u8, len: u32) -> bool {
     WriteFile(h, buf, len, &mut n, null_mut()) != 0 && n == len
 }
 const MAGIC: u32 = 0x31504f4c; // LOP1
+const MAGIC_HYBRID: u32 = 0x32504f4c; // LOP2
 pub(super) unsafe fn file_dialog(save: bool) {
     if MODE != 0 || (save && COUNT == 0) {
         return;
@@ -68,7 +71,10 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
         return;
     }
     if save {
-        let header = [MAGIC, COUNT as u32];
+        let header = [
+            if MACRO_HYBRID { MAGIC_HYBRID } else { MAGIC },
+            COUNT as u32,
+        ];
         let ok = write_exact(h, header.as_ptr().cast(), 8)
             && write_exact(h, EVENTS.cast(), (COUNT * 20) as u32);
         CloseHandle(h);
@@ -82,7 +88,8 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     let mut header = [0u32; 2];
     let mut ok = read_exact(h, header.as_mut_ptr().cast(), 8);
     let count = header[1] as usize;
-    ok = ok && header[0] == MAGIC && count > 0 && count <= MAX;
+    let hybrid = header[0] == MAGIC_HYBRID;
+    ok = ok && (header[0] == MAGIC || hybrid) && count > 0 && count <= MAX;
     let staging = if ok { allocate_events() } else { null_mut() };
     if ok && staging.is_null() {
         CloseHandle(h);
@@ -102,7 +109,7 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
         let mut last = 0;
         for i in 0..count {
             let e = read(staging.add(i));
-            if !valid(e, last) {
+            if !valid(e, last, hybrid) {
                 ok = false;
                 break;
             }
@@ -121,6 +128,9 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     }
     EVENTS = staging;
     COUNT = count;
+    MACRO_HYBRID = hybrid;
+    HYBRID = hybrid;
+    mode_label();
     refresh();
     ready();
 }
