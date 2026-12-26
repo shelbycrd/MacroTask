@@ -1,0 +1,40 @@
+# Using MacroTask
+
+[Back to README](../README.md)
+
+## Getting started
+
+Download the executable or portable ZIP from [GitHub Releases](https://github.com/shelbycrd/MacroTask/releases/latest). Extract the ZIP into a writable folder if needed. Close any older running instance, then launch MacroTask.
+
+The executable is unsigned, so Windows may display a publisher or reputation warning. Before running it, compare the SHA-256 hash with the release's `SHA256SUMS.txt`:
+
+```powershell
+Get-FileHash .\MacroTask.exe -Algorithm SHA256
+```
+
+## Controls
+
+| Control | What it does |
+| --- | --- |
+| Record (F8) | Start or stop recording |
+| Play (F9) | Start or stop playback |
+| Stop (F10) | Stop recording or playback |
+| Speed | 0.5×, 1×, 2× or 4× |
+| Repeat | Unlimited (default), 1, 2, 5 or 10 runs |
+| Settings | Configure shortcuts, always-on-top, and open/save recordings |
+
+Playback starts after a brief launch delay. Repeats have a 250 ms gap. The active Record or Play button becomes Stop.
+
+## Settings and recordings
+
+Use the gear button to change the global shortcuts. Record and Play must have different shortcuts; Stop can share either. Unavailable or invalid shortcuts display an error. Select Save settings to keep preferences across restarts. Settings are stored in `MacroTask.settings` beside the executable.
+
+Recordings are not automatically saved. Use Settings to save or open a `.loop` file. Existing supported legacy recordings can still be opened.
+
+## Accuracy and privacy
+
+MacroTask combines raw mouse movement and absolute cursor anchors, preserving recorded timing from start to stop. For best results, record using the shortcut while focused on the target window. Keep the display arrangement, pointer settings, application layout and camera sensitivity unchanged.
+
+Playback is not guaranteed to work identically in cursor-locked, elevated or protected applications. Multi-monitor/high-DPI behavior and physical stop latency have not been fully validated. Test in a harmless target window first.
+
+Recording requires explicit activation. MacroTask does not upload input, and recordings remain in memory until saved. Saved macros are unencrypted and can contain sensitive keystrokes, so never record passwords or share private recordings. Use automation only where permitted by the target application.

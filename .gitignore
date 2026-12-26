@@ -37,3 +37,10 @@ Desktop.ini
 *.log
 *.bak
 *.zip
+
+# Private development documentation (local only)
+/docs/internal/
+CLAUDE.md
+AGENTS.md
+RELEASE_NOTES*.md
+TEST_PLAN.md
