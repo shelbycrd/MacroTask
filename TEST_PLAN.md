@@ -131,3 +131,10 @@ Versioned executable SHA-256: `6DDAE497A65B26A2C1A0989EFFBA9F6576356B76369C42713
 | Layout and performance | Fixed physical-pixel layout retained; high-DPI and current idle/startup benchmark not re-verified. |
 
 Both dist/MacroTask.exe and dist/MacroTask-0.3.1.exe were built from the same release executable. SHA-256: `E9A39EEE36FF2FE5417F6D19A966F9893564A9778083EA31E4F5E6774857C7D0`.
+## Shared Stop shortcut and saved preferences (v0.3.2)
+
+- Stop can share Record or Play; Record and Play remain distinct.
+- Regression checks verify shared registrations use a single native hotkey, correct idle/recording/playback routing, failed shared registration disables Stop, and no phantom third registration.
+- Persistence test writes, reads, replaces and reloads real temporary preference files; simulates a failed write with an occupied temporary path and verifies old settings survive. Legacy MTS1 layout unchanged.
+- Offline release, format, cargo check and isolated tests passed (4 passed, 1 physical cursor test ignored). Size 29,184 bytes (28.5 KiB); SHA-256: 297C1FFD76565E2E981579E602F164475ED668E9F30D91F11DBD9A15F712643C.
+- Interactive global hotkey activation and mouse replay remain unverified in the managed environment. On an interactive desktop, set Stop equal to Record, save, restart and test both operations; repeat with Stop equal to Play. Verify duplicate Record/Play, empty fields, unavailable shortcuts, and persistence of Always on top.

@@ -10,21 +10,23 @@ static mut REC_DOWN: [bool; 256] = [false; 256];
 // F12 is reserved by Windows. Ordinary keys require Ctrl or Alt so a
 // shortcut cannot break normal typing just by being installed.
 pub(super) fn valid_bindings(keys: [u16; 3]) -> bool {
-    if keys[0] == keys[1] || keys[0] == keys[2] || keys[1] == keys[2] {
+    if keys[0] == keys[1] {
         return false;
     }
-    keys.iter().all(|&key| {
-        let vk = key & 0xff;
-        let mods = key >> 8;
-        let function = (0x70..=0x7a).contains(&vk) || (0x7c..=0x87).contains(&vk);
-        let ordinary = (0x30..=0x39).contains(&vk)
-            || (0x41..=0x5a).contains(&vk)
-            || (0x21..=0x28).contains(&vk)
-            || vk == 0x20
-            || vk == 0x2d
-            || vk == 0x2e;
-        mods <= 7 && (function || (ordinary && mods & 6 != 0))
-    })
+    keys.iter().copied().all(valid_binding)
+}
+
+pub(super) fn valid_binding(key: u16) -> bool {
+    let vk = key & 0xff;
+    let mods = key >> 8;
+    let function = (0x70..=0x7a).contains(&vk) || (0x7c..=0x87).contains(&vk);
+    let ordinary = (0x30..=0x39).contains(&vk)
+        || (0x41..=0x5a).contains(&vk)
+        || (0x21..=0x28).contains(&vk)
+        || vk == 0x20
+        || vk == 0x2d
+        || vk == 0x2e;
+    mods <= 7 && (function || (ordinary && mods & 6 != 0))
 }
 
 fn windows_mods(key: u16) -> u32 {
@@ -49,6 +51,9 @@ pub(super) unsafe fn register_shortcuts(keys: [u16; 3]) -> bool {
         return false;
     }
     for (i, key) in keys.iter().copied().enumerate() {
+        if i == 2 && (key == keys[0] || key == keys[1]) {
+            continue; // shared Stop uses the existing Record or Play registration
+        }
         ACTIVE[i] = RegisterHotKey(
             MAIN,
             101 + i as i32,
@@ -56,9 +61,30 @@ pub(super) unsafe fn register_shortcuts(keys: [u16; 3]) -> bool {
             (key & 0xff) as u32,
         ) != 0;
     }
-    STOP_HOTKEY = ACTIVE[2];
-    HOTKEYS = ACTIVE[0] && ACTIVE[1] && ACTIVE[2];
+    STOP_HOTKEY =
+        ACTIVE[2] || (keys[2] == keys[0] && ACTIVE[0]) || (keys[2] == keys[1] && ACTIVE[1]);
+    HOTKEYS = ACTIVE[0] && ACTIVE[1] && STOP_HOTKEY;
     HOTKEYS
+}
+
+pub(super) unsafe fn shortcut_failure() -> usize {
+    if !ACTIVE[0] {
+        0
+    } else if !ACTIVE[1] {
+        1
+    } else {
+        2
+    }
+}
+
+// At idle, the shared binding starts its assigned action. While running,
+// the Stop binding takes priority, including when shared with the other action.
+pub(super) fn hotkey_action(keys: [u16; 3], mode: u32, id: W) -> u32 {
+    if mode != 0 && (101..=103).contains(&id) && keys[id - 101] == keys[2] {
+        103
+    } else {
+        id as u32
+    }
 }
 
 pub(super) unsafe fn valid_hotkey_message(id: W, data: L) -> bool {

@@ -7,6 +7,7 @@ static mut SETTINGS_NOTE: H = 0;
 static mut SAVE_RECORDING: H = 0;
 static mut TOPMOST: H = 0;
 static mut APPLIED: bool = false;
+pub(super) static mut SETTINGS_ERROR: bool = false;
 const CONFIG_MAGIC: u32 = 0x3153544d; // MTS1
 
 fn decode_config(data: [u32; 5]) -> Option<([u16; 3], bool)> {
@@ -28,6 +29,10 @@ fn preference_validation() {
         Some((DEFAULT_BINDINGS, true))
     );
     assert!(decode_config([CONFIG_MAGIC, 0x77, 0x77, 0x79, 0]).is_none());
+    assert_eq!(
+        decode_config([CONFIG_MAGIC, 0x77, 0x78, 0x77, 0]),
+        Some(([0x77, 0x78, 0x77], false))
+    );
     assert!(decode_config([CONFIG_MAGIC, 0x77, 0x78, 0x79, 2]).is_none());
     assert!(decode_config([CONFIG_MAGIC, 0x10077, 0x78, 0x79, 0]).is_none());
     assert!(decode_config([0, 0x77, 0x78, 0x79, 0]).is_none());
@@ -56,9 +61,16 @@ pub(super) unsafe fn load_settings() {
     if !config_path(&mut path) {
         return;
     }
+    if let Some((keys, pin)) = read_config(&path) {
+        BINDINGS = keys;
+        PINNED = pin;
+    }
+}
+
+unsafe fn read_config(path: &[u16; 1024]) -> Option<([u16; 3], bool)> {
     let h = CreateFileW(path.as_ptr(), 0x80000000, 1, null_mut(), 3, 0x80, 0);
     if h == -1 {
-        return;
+        return None;
     }
     let mut data = [0u32; 5];
     let mut n = 0;
@@ -68,36 +80,52 @@ pub(super) unsafe fn load_settings() {
         && n == 0;
     CloseHandle(h);
     if ok {
-        if let Some((keys, pin)) = decode_config(data) {
-            BINDINGS = keys;
-            PINNED = pin;
-        }
+        decode_config(data)
+    } else {
+        None
     }
 }
 
-unsafe fn save_settings() -> bool {
+unsafe fn save_settings(keys: [u16; 3], pin: bool) -> bool {
     let mut path = [0u16; 1024];
-    if !config_path(&mut path) {
+    config_path(&mut path) && save_config(&path, keys, pin)
+}
+
+// Save through a new temporary file; failed writes leave prior preferences intact.
+unsafe fn save_config(path: &[u16; 1024], keys: [u16; 3], pin: bool) -> bool {
+    let Some(n) = path.iter().position(|&c| c == 0) else {
+        return false;
+    };
+    if n + 5 > path.len() {
         return false;
     }
-    let h = CreateFileW(path.as_ptr(), 0x40000000, 0, null_mut(), 2, 0x80, 0);
+    let mut tmp = *path;
+    tmp[n..n + 5].copy_from_slice(&[46, 116, 109, 112, 0]);
+    let h = CreateFileW(tmp.as_ptr(), 0x40000000, 0, null_mut(), 1, 0x80, 0);
     if h == -1 {
         return false;
     }
     let data = [
         CONFIG_MAGIC,
-        BINDINGS[0] as u32,
-        BINDINGS[1] as u32,
-        BINDINGS[2] as u32,
-        PINNED as u32,
+        keys[0] as u32,
+        keys[1] as u32,
+        keys[2] as u32,
+        pin as u32,
     ];
-    let ok = write_exact(h, data.as_ptr().cast(), 20);
-    CloseHandle(h);
-    ok
+    let ok = write_exact(h, data.as_ptr().cast(), 20) && FlushFileBuffers(h) != 0;
+    let closed = CloseHandle(h) != 0;
+    if ok && closed && MoveFileExW(tmp.as_ptr(), path.as_ptr(), 9) != 0 {
+        true
+    } else {
+        DeleteFileW(tmp.as_ptr());
+        false
+    }
 }
 
-unsafe fn note(text: *const u16) {
+unsafe fn note(text: *const u16, error: bool) {
+    SETTINGS_ERROR = error;
     SetWindowTextW(SETTINGS_NOTE, text);
+    InvalidateRect(SETTINGS_NOTE, null(), 1);
 }
 
 pub(super) unsafe fn open_settings() {
@@ -135,7 +163,7 @@ pub(super) unsafe fn open_settings() {
         left: 0,
         top: 0,
         right: 312,
-        bottom: 272,
+        bottom: 302,
     };
     let mut main = Rect {
         left: 0,
@@ -181,6 +209,7 @@ pub(super) unsafe fn open_settings() {
     }
     style_window(SETTINGS);
     APPLIED = false;
+    SETTINGS_ERROR = false;
     let label =
         |title, x, y, width| control_on(SETTINGS, w!("STATIC"), title, 0, x, y, width, 28, 0x200);
     let button = |title, id, x, y, width| {
@@ -208,13 +237,13 @@ pub(super) unsafe fn open_settings() {
     SETTINGS_NOTE = control_on(
         SETTINGS,
         w!("STATIC"),
-        w!("F-keys or Ctrl/Alt + key"),
+        w!("F-keys or Ctrl/Alt + key. Stop may share Record or Play."),
         206,
         16,
         123,
         280,
-        20,
-        0x200,
+        48,
+        0,
     );
     SendMessageW(SETTINGS_NOTE, 0x30, STATUS_FONT as W, 1);
     TOPMOST = control_on(
@@ -223,16 +252,16 @@ pub(super) unsafe fn open_settings() {
         w!("Always on top"),
         205,
         16,
-        150,
+        180,
         280,
         24,
         0x10003,
     );
     SendMessageW(TOPMOST, 0xf1, PINNED as W, 0);
-    let open = button(w!("Open recording"), 201, 16, 183, 136);
-    SAVE_RECORDING = button(w!("Save recording"), 202, 160, 183, 136);
-    let apply = button(w!("Apply"), 203, 16, 226, 136);
-    let cancel = button(w!("Close"), 204, 160, 226, 136);
+    let open = button(w!("Open recording"), 201, 16, 213, 136);
+    SAVE_RECORDING = button(w!("Save recording"), 202, 160, 213, 136);
+    let apply = button(w!("Save settings"), 203, 16, 256, 136);
+    let cancel = button(w!("Close"), 204, 160, 256, 136);
     if FIELDS[0] == 0
         || FIELDS[1] == 0
         || FIELDS[2] == 0
@@ -268,30 +297,63 @@ unsafe fn apply() {
     for i in 0..3 {
         keys[i] = SendMessageW(FIELDS[i], 0x402, 0, 0) as u16 & 0x07ff;
     }
-    if !valid_bindings(keys) {
-        note(w!("Choose distinct valid shortcuts"));
+    if let Some(i) = keys.iter().position(|&key| !valid_binding(key)) {
+        note(
+            [
+                w!("Invalid Record shortcut. Use F-keys or Ctrl/Alt + key."),
+                w!("Invalid Play shortcut. Use F-keys or Ctrl/Alt + key."),
+                w!("Invalid Stop shortcut. Use F-keys or Ctrl/Alt + key."),
+            ][i],
+            true,
+        );
+        SetFocus(FIELDS[i]);
+        return;
+    }
+    if keys[0] == keys[1] {
+        note(w!("Record and Play must use different shortcuts."), true);
+        SetFocus(FIELDS[1]);
         return;
     }
     if !register_shortcuts(keys) {
+        let i = shortcut_failure();
         unregister_shortcuts();
-        note(w!("Shortcut busy; choose another"));
+        note(
+            [
+                w!("Record shortcut unavailable. Choose another."),
+                w!("Play shortcut unavailable. Choose another."),
+                w!("Stop shortcut unavailable. Choose another."),
+            ][i],
+            true,
+        );
+        SetFocus(FIELDS[i]);
+        return;
+    }
+    let pin = SendMessageW(TOPMOST, 0xf0, 0, 0) == 1;
+    if pin != PINNED && SetWindowPos(MAIN, if pin { -1 } else { -2 }, 0, 0, 0, 0, 0x13) == 0 {
+        unregister_shortcuts();
+        note(
+            w!("Could not change Always on top. Settings not saved."),
+            true,
+        );
+        return;
+    }
+    if !save_settings(keys, pin) {
+        unregister_shortcuts();
+        if pin != PINNED && SetWindowPos(MAIN, if PINNED { -1 } else { -2 }, 0, 0, 0, 0, 0x13) == 0
+        {
+            PINNED = pin;
+        }
+        note(
+            w!("Could not save settings. Check folder permissions and try again."),
+            true,
+        );
         return;
     }
     BINDINGS = keys;
-    let pin = SendMessageW(TOPMOST, 0xf0, 0, 0) == 1;
-    let pin_ok =
-        pin == PINNED || SetWindowPos(MAIN, if pin { -1 } else { -2 }, 0, 0, 0, 0, 0x13) != 0;
-    if pin_ok {
-        PINNED = pin;
-    }
-    let saved = save_settings();
+    PINNED = pin;
     APPLIED = true;
     close_settings();
-    if !saved {
-        status(w!("Applied; settings could not be saved"));
-    } else if !pin_ok {
-        status(w!("Shortcuts applied; pin unchanged"));
-    }
+    status(w!("Settings saved"));
 }
 
 unsafe extern "system" fn settings_wnd(h: H, m: u32, wparam: W, l: L) -> L {
@@ -305,10 +367,15 @@ unsafe extern "system" fn settings_wnd(h: H, m: u32, wparam: W, l: L) -> L {
         0x111 if wparam >> 16 == 0 => {
             match wparam & 0xffff {
                 201 | 202 => {
+                    status(w!(""));
                     file_dialog(wparam & 0xffff == 202);
                     let mut text = [0u16; 64];
                     GetWindowTextW(STATUS, text.as_mut_ptr(), 64);
-                    note(text.as_ptr());
+                    if text[0] != 0 {
+                        let success = text.starts_with(&wide::<12>(b"Macro saved"))
+                            || text.starts_with(&wide::<17>(b"Recording opened"));
+                        note(text.as_ptr(), !success);
+                    }
                     EnableWindow(SAVE_RECORDING, (COUNT > 0) as i32);
                 }
                 203 => apply(),
@@ -339,4 +406,32 @@ unsafe extern "system" fn settings_wnd(h: H, m: u32, wparam: W, l: L) -> L {
         }
         _ => DefWindowProcW(h, m, wparam, l),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn settings_file_restart_roundtrip() {
+    use std::os::windows::ffi::OsStrExt;
+    let folder =
+        std::env::temp_dir().join(format!("macrotask-settings-test-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("MacroTask.settings");
+    let tmp = folder.join("MacroTask.settings.tmp");
+    let mut path = [0u16; 1024];
+    for (i, c) in file.as_os_str().encode_wide().enumerate() {
+        path[i] = c;
+    }
+    unsafe {
+        assert!(save_config(&path, [0x77, 0x78, 0x77], false));
+        assert_eq!(read_config(&path), Some(([0x77, 0x78, 0x77], false)));
+        std::fs::write(&tmp, b"occupied").unwrap();
+        assert!(!save_config(&path, [0x77, 0x78, 0x78], true));
+        assert_eq!(read_config(&path), Some(([0x77, 0x78, 0x77], false)));
+        std::fs::remove_file(&tmp).unwrap();
+        assert!(save_config(&path, [0x77, 0x78, 0x78], true));
+        assert_eq!(read_config(&path), Some(([0x77, 0x78, 0x78], true)));
+    }
+    assert!(!tmp.exists());
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(folder).unwrap();
 }

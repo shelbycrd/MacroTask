@@ -74,7 +74,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
                 && msg.hwnd == MAIN
                 && MODE == 1
                 && !DIALOG
-                && matches!(msg.w, 101 | 103)
+                && matches!(hotkey_action(BINDINGS, MODE as u32, msg.w), 101 | 103)
                 && valid_hotkey_message(msg.w, msg.l)
             {
                 end_record_at(msg.time);

@@ -214,6 +214,12 @@ fn reject_invalid_fields_and_validate_shortcuts() {
             assert!(valid(Event { a, ..key }, 0, false));
         }
         assert!(valid_bindings(DEFAULT_BINDINGS));
+        for (keys, shared_id) in [([0x77, 0x78, 0x77], 101), ([0x77, 0x78, 0x78], 102)] {
+            assert!(valid_bindings(keys));
+            assert_eq!(hotkey_action(keys, 0, shared_id), shared_id as u32);
+            assert_eq!(hotkey_action(keys, 1, shared_id), 103);
+            assert_eq!(hotkey_action(keys, 2, shared_id), 103);
+        }
         assert!(!valid_bindings([0x77, 0x77, 0x79]));
         assert!(!valid_bindings([0x7b, 0x78, 0x79]));
         assert!(!valid_bindings([0x52, 0x78, 0x79]));
@@ -745,6 +751,22 @@ fn record_store_replay_and_interrupt() {
         assert!(MODE == 0); // unsafe shortcut collision does not play
         unregister_shortcuts();
         assert!(!STOP_HOTKEY && !HOTKEYS && REGISTERED_KEYS == [0; 3]);
+        for (keys, shared_id) in [([0x77, 0x78, 0x77], 101), ([0x77, 0x78, 0x78], 102)] {
+            BINDINGS = keys;
+            assert!(register_shortcuts(keys) && STOP_HOTKEY && HOTKEYS);
+            assert!(REGISTERED_KEYS == [0x77, 0x78, 0]);
+            assert!(valid_hotkey_message(
+                shared_id,
+                (keys[(shared_id - 101) as usize] as isize) << 16
+            ));
+            assert!(!valid_hotkey_message(103, (keys[2] as isize) << 16));
+            unregister_shortcuts();
+            BLOCK_HOTKEY = shared_id as i32;
+            assert!(!register_shortcuts(keys) && !STOP_HOTKEY);
+            unregister_shortcuts();
+            BLOCK_HOTKEY = 0;
+        }
+        BINDINGS = DEFAULT_BINDINGS;
     }
 }
 

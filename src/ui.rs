@@ -159,7 +159,7 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
         }
         0x0312 => {
             if valid_hotkey_message(wparam, l) {
-                command(wparam as u32);
+                command(hotkey_action(BINDINGS, MODE as u32, wparam));
             }
             0
         }

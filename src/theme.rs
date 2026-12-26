@@ -65,6 +65,7 @@ pub(super) unsafe fn control_colors(dc: H, child: H, edit: bool) -> L {
         109 if MODE == 1 => RED,
         109 if MODE == 2 => BLUE,
         109 if !STOP_HOTKEY => rgb(0x9b5a10),
+        206 if SETTINGS_ERROR => RED,
         109 | 206 => MUTED,
         _ => TEXT,
     };

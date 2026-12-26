@@ -249,6 +249,9 @@ extern "system" {
     pub(super) fn ReadFile(h: H, buf: *mut u8, len: u32, n: *mut u32, over: *mut u8) -> i32;
     pub(super) fn WriteFile(h: H, buf: *const u8, len: u32, n: *mut u32, over: *mut u8) -> i32;
     pub(super) fn CloseHandle(h: H) -> i32;
+    pub(super) fn FlushFileBuffers(h: H) -> i32;
+    pub(super) fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+    pub(super) fn DeleteFileW(path: *const u16) -> i32;
 }
 #[repr(C)]
 pub(super) struct CommonControls {
