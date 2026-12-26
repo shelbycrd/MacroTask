@@ -1,0 +1,63 @@
+use super::*;
+pub(super) const MAX: usize = 100_000;
+pub(super) const MAX_MS: u32 = 86_400_000;
+pub(super) const EMPTY: Event = Event {
+    t: 0,
+    kind: 0,
+    a: 0,
+    b: 0,
+    c: 0,
+};
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(super) struct Event {
+    pub(super) t: u32,
+    pub(super) kind: u32,
+    pub(super) a: i32,
+    pub(super) b: i32,
+    pub(super) c: u32,
+}
+const _: [(); 20] = [(); size_of::<Event>()];
+pub(super) static mut EVENTS: [Event; MAX] = [EMPTY; MAX];
+pub(super) static mut LOADING: [Event; MAX] = [EMPTY; MAX];
+pub(super) static mut PATH: [u16; 1024] = [0; 1024];
+pub(super) static mut COUNT: usize = 0;
+pub(super) static mut MODE: u8 = 0; // 0 idle, 1 recording, 2 playback
+pub(super) static mut MAIN: H = 0;
+pub(super) static mut INST: H = 0;
+pub(super) static mut PREV: H = 0;
+pub(super) static mut KEY_HOOK: H = 0;
+pub(super) static mut MOUSE_HOOK: H = 0;
+pub(super) static mut REC: H = 0;
+pub(super) static mut PLAY: H = 0;
+pub(super) static mut STOP: H = 0;
+pub(super) static mut OPEN: H = 0;
+pub(super) static mut SAVE: H = 0;
+pub(super) static mut SPEED_BTN: H = 0;
+pub(super) static mut LOOP_BTN: H = 0;
+pub(super) static mut PIN_BTN: H = 0;
+pub(super) static mut STATUS: H = 0;
+pub(super) static mut FREQ: i64 = 1;
+pub(super) static mut START: u64 = 0;
+pub(super) static mut INDEX: usize = 0;
+pub(super) static mut SPEED: u32 = 100;
+pub(super) static mut REPEAT: u32 = 1; // zero means continuous playback
+pub(super) static mut REMAINING: u32 = 0;
+pub(super) static mut PINNED: bool = true;
+pub(super) static mut DIALOG: bool = false;
+pub(super) static mut LIMIT_POSTED: bool = false;
+pub(super) static mut TIMER: bool = false;
+pub(super) static mut KEYS: [u32; 256] = [0; 256];
+pub(super) static mut BUTTONS: u32 = 0;
+pub(super) static mut FINAL_DELAY: bool = false;
+pub(super) static mut HOTKEYS: bool = false;
+pub(super) static mut STOP_HOTKEY: bool = false;
+
+pub(super) unsafe fn now() -> u64 {
+    let mut q = 0;
+    QueryPerformanceCounter(&mut q);
+    ((q / FREQ) as u64) * 1000 + (((q % FREQ) as u64) * 1000) / (FREQ as u64)
+}
+pub(super) unsafe fn event(i: usize) -> Event {
+    read(addr_of!(EVENTS).cast::<Event>().add(i))
+}

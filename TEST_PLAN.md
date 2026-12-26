@@ -10,10 +10,11 @@
 | Fixed repeat presets and pin control | Implemented, runtime pending |
 | Modal-dialog command guard and bounded message processing | Implemented, runtime pending |
 | Input-release retry and failure status | Implemented, runtime pending |
-| Release build | Blocked: Cargo unavailable |
-| Rust / MSVC / Windows SDK | Not found in accessible paths |
-| Package-manager installation | Blocked: winget cannot launch in this session |
-| Size, idle memory, idle CPU, startup | Not measured |
+| Release build | Passed: offline, 13,312 bytes before and after modularization; no compiler warnings after refactor |
+| Rust / MSVC / Windows SDK | Build and linking verified |
+| Source organization | Nine Rust modules; release build verified |
+| Size | 13,312 bytes (13 KiB) |
+| Idle memory, idle CPU, startup | Benchmark attempted; process did not close within 3 seconds, no valid metrics; process later exited |
 | Record / replay fidelity, emergency stop | Not measured |
 
 Source review is not a compilation or functional test.

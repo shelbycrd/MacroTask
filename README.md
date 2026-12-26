@@ -4,7 +4,7 @@ A compact, portable Windows x64 macro recorder built in Rust using native Win32 
 
 ## Build status
 
-Early development (v0.1.0). Rust stable x64 MSVC is installed on the development machine. MSVC linking, compilation, runtime behaviour and performance remain to be verified. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
+Early development (v0.1.0). Offline release builds now succeed using Rust stable x64 MSVC. The initial and modularized builds both produced a 13,312-byte (13 KiB) executable. Runtime acceptance tests and performance benchmarks remain pending. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
 
 ## Prerequisites (Windows x64)
 
@@ -59,7 +59,15 @@ The existing .loop extension and LOP1 magic are deliberately retained for migrat
 
 ## Files
 
-- src/main.rs: Win32 ABI, UI, global shortcuts, recording, playback, validation and no_std entry point
+- `src/main.rs`: no_std crate root and module wiring
+- `src/app.rs`: native window bootstrap, hotkey registration and message loop
+- `src/ui.rs`: native controls, layout, status updates and command routing
+- `src/state.rs`: shared single-threaded event buffers, timing and application state
+- `src/recorder.rs`: explicit recording lifecycle and input hooks
+- `src/playback.rs`: timed playback and injected-input cleanup
+- `src/macro_file.rs`: validated `.loop` loading and saving
+- `src/win32.rs`: native Windows FFI types and declarations
+- `src/runtime.rs`: no-CRT memory primitives and panic handler
 - Cargo.toml / .cargo/config.toml: dependency-free native x64 build and size-oriented linker options
 - build.ps1: offline release build and packaging
 - benchmark.ps1: controlled process metrics, optional local comparison

@@ -1,0 +1,212 @@
+use super::*;
+pub(super) unsafe fn send_key(vk: u16, scan: u16, flags: u32) -> bool {
+    let scan_mode = scan != 0;
+    let input = Input {
+        kind: 1,
+        data: InputData {
+            key: KeyInput {
+                vk: if scan_mode { 0 } else { vk },
+                scan,
+                flags: flags | if scan_mode { 8 } else { 0 },
+                time: 0,
+                extra: 0,
+            },
+        },
+    };
+    SendInput(1, &input, size_of::<Input>() as i32) == 1
+}
+pub(super) unsafe fn send_mouse(flags: u32, data: u32) -> bool {
+    let input = Input {
+        kind: 0,
+        data: InputData {
+            mouse: MouseInput {
+                dx: 0,
+                dy: 0,
+                data,
+                flags,
+                time: 0,
+                extra: 0,
+            },
+        },
+    };
+    SendInput(1, &input, size_of::<Input>() as i32) == 1
+}
+pub(super) unsafe fn release_inputs() -> bool {
+    let mut ok = true;
+    let keys = addr_of_mut!(KEYS).cast::<u32>();
+    for i in 0..256 {
+        let k = read(keys.add(i));
+        if k != 0 {
+            let vk = i as u16;
+            let scan = (k & 0xffff) as u16;
+            let flags = 2 | ((k >> 16) & 1);
+            if !send_key(vk, scan, flags) && !send_key(vk, scan, flags) {
+                ok = false;
+            }
+            write(keys.add(i), 0);
+        }
+    }
+    if BUTTONS & 1 != 0 && !send_mouse(4, 0) && !send_mouse(4, 0) {
+        ok = false;
+    }
+    if BUTTONS & 2 != 0 && !send_mouse(16, 0) && !send_mouse(16, 0) {
+        ok = false;
+    }
+    if BUTTONS & 4 != 0 && !send_mouse(64, 0) && !send_mouse(64, 0) {
+        ok = false;
+    }
+    if BUTTONS & 8 != 0 && !send_mouse(256, 1) && !send_mouse(256, 1) {
+        ok = false;
+    }
+    if BUTTONS & 16 != 0 && !send_mouse(256, 2) && !send_mouse(256, 2) {
+        ok = false;
+    }
+    BUTTONS = 0;
+    ok
+}
+pub(super) unsafe fn finish_play(message: *const u16) {
+    if MODE != 2 {
+        return;
+    }
+    MODE = 0;
+    let released = release_inputs();
+    if TIMER {
+        timeEndPeriod(1);
+        TIMER = false;
+    }
+    refresh();
+    if !released {
+        status(w!("Release blocked; check held inputs"));
+    } else if message.is_null() {
+        ready();
+    } else {
+        status(message);
+    }
+}
+pub(super) unsafe fn start_play() {
+    if MODE != 0 || COUNT == 0 {
+        return;
+    }
+    if !STOP_HOTKEY {
+        status(w!("F10 unavailable: playback disabled"));
+        return;
+    }
+    if GetForegroundWindow() == MAIN && PREV != 0 && IsWindow(PREV) != 0 {
+        SetForegroundWindow(PREV);
+    }
+    // Never start injecting keys into MacroTask itself.
+    INDEX = 0;
+    FINAL_DELAY = false;
+    REMAINING = REPEAT;
+    MODE = 2;
+    START = now() + 350;
+    TIMER = timeBeginPeriod(1) == 0;
+    refresh();
+    status(w!("Playing | F10 to stop"));
+}
+pub(super) unsafe fn dispatch_event(e: Event) -> bool {
+    if e.kind == 1 {
+        if GetForegroundWindow() == MAIN {
+            return false;
+        }
+        let up = e.c & 0x80 != 0;
+        let ext = e.c & 1;
+        if !send_key(e.a as u16, e.b as u16, ext | if up { 2 } else { 0 }) {
+            return false;
+        }
+        if (1..256).contains(&e.a) {
+            write(
+                addr_of_mut!(KEYS).cast::<u32>().add(e.a as usize),
+                if up {
+                    0
+                } else {
+                    0x80000000 | (ext << 16) | (e.b as u32 & 0xffff)
+                },
+            );
+        }
+        return true;
+    }
+    if SetCursorPos(e.a, e.b) == 0 {
+        return false;
+    }
+    if e.kind == 0x200 {
+        return true;
+    }
+    // Stop rather than interacting with our own controls.
+    if GetAncestor(WindowFromPoint(Point { x: e.a, y: e.b }), 2) == MAIN {
+        return false;
+    }
+    let (flag, data, down, up) = match e.kind {
+        0x201 => (2, 0, 1, 0),
+        0x202 => (4, 0, 0, 1),
+        0x204 => (8, 0, 2, 0),
+        0x205 => (16, 0, 0, 2),
+        0x207 => (32, 0, 4, 0),
+        0x208 => (64, 0, 0, 4),
+        0x20a => (0x800, (e.c >> 16) as i16 as i32 as u32, 0, 0),
+        0x20e => (0x1000, (e.c >> 16) as i16 as i32 as u32, 0, 0),
+        0x20b => (128, e.c >> 16, if e.c >> 16 == 1 { 8 } else { 16 }, 0),
+        0x20c => (256, e.c >> 16, 0, if e.c >> 16 == 1 { 8 } else { 16 }),
+        _ => return false,
+    };
+    if !send_mouse(flag, data) {
+        return false;
+    }
+    BUTTONS = (BUTTONS | down) & !up;
+    true
+}
+pub(super) unsafe fn playback_tick() -> u32 {
+    if MODE == 1 {
+        let elapsed = now().saturating_sub(START);
+        if elapsed >= MAX_MS as u64 || COUNT >= MAX {
+            end_record();
+            status(w!("Recording limit reached"));
+            return u32::MAX;
+        }
+        return (MAX_MS as u64 - elapsed) as u32;
+    }
+    if MODE != 2 {
+        return u32::MAX;
+    }
+    let n = now();
+    if n < START {
+        return (START - n).min(1000) as u32;
+    }
+    if FINAL_DELAY {
+        FINAL_DELAY = false;
+        INDEX = 0;
+    }
+    // Bound work per cycle so UI and emergency hotkeys remain responsive.
+    let mut budget = 16;
+    while INDEX < COUNT && budget > 0 {
+        let e = event(INDEX);
+        let due = START + (e.t as u64 * 100) / (SPEED as u64);
+        let n = now();
+        if n < due {
+            return (due - n).min(1000) as u32;
+        }
+        if !dispatch_event(e) {
+            finish_play(w!("Playback stopped: input blocked"));
+            return u32::MAX;
+        }
+        INDEX += 1;
+        budget -= 1;
+    }
+    if INDEX == COUNT {
+        if !release_inputs() {
+            finish_play(w!("Release blocked; check held inputs"));
+            return u32::MAX;
+        }
+        if REPEAT == 0 || REMAINING > 1 {
+            if REPEAT != 0 {
+                REMAINING -= 1;
+            }
+            FINAL_DELAY = true;
+            START = now() + 250;
+            return 250;
+        }
+        finish_play(null());
+        return u32::MAX;
+    }
+    0
+}
