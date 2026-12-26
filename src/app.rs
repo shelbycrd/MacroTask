@@ -12,6 +12,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
     if SetProcessDpiAwarenessContext(-4) == 0 {
         SetProcessDpiAwarenessContext(-3);
     }
+    init_theme();
     let c = WndClass {
         style: 0,
         proc: Some(wnd),
@@ -20,7 +21,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
         inst: INST,
         icon: LoadIconW(0, 32512usize as *const u16),
         cursor: LoadCursorW(0, 32512usize as *const u16),
-        bg: 16,
+        bg: PANEL_BRUSH,
         menu: null(),
         class: w!("MacroTaskWindow"),
     };
@@ -30,8 +31,8 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
     let mut bounds = Rect {
         left: 0,
         top: 0,
-        right: 284,
-        bottom: 54,
+        right: MAIN_WIDTH,
+        bottom: MAIN_HEIGHT,
     };
     if AdjustWindowRectEx(&mut bounds, 0x00ca0000, 0, 8) == 0 {
         ExitProcess(3);
@@ -54,6 +55,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
     if MAIN == 0 {
         ExitProcess(3);
     }
+    style_window(MAIN);
     init_controls();
     register_shortcuts(BINDINGS);
     refresh();

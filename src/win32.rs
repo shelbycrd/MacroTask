@@ -17,6 +17,11 @@ pub(super) struct Rect {
     pub(super) bottom: i32,
 }
 #[repr(C)]
+pub(super) struct Size {
+    pub cx: i32,
+    pub cy: i32,
+}
+#[repr(C)]
 pub(super) struct MonitorInfo {
     pub size: u32,
     pub monitor: Rect,
@@ -287,9 +292,9 @@ const _: [(); 64] = [(); size_of::<DrawItem>()];
 extern "system" {
     pub(super) fn IsDialogMessageW(h: H, msg: *mut Msg) -> i32;
     pub(super) fn GetWindowTextW(h: H, out: *mut u16, n: i32) -> i32;
+    pub(super) fn GetDlgCtrlID(h: H) -> i32;
     pub(super) fn FillRect(dc: H, r: *const Rect, brush: H) -> i32;
     pub(super) fn DrawTextW(dc: H, s: *const u16, n: i32, r: *mut Rect, flags: u32) -> i32;
-    pub(super) fn DrawFocusRect(dc: H, r: *const Rect) -> i32;
     pub(super) fn InvalidateRect(h: H, r: *const Rect, erase: i32) -> i32;
 }
 #[link(name = "gdi32")]
@@ -313,8 +318,31 @@ extern "system" {
     pub(super) fn SelectObject(dc: H, obj: H) -> H;
     pub(super) fn SetTextColor(dc: H, color: u32) -> u32;
     pub(super) fn SetDCBrushColor(dc: H, color: u32) -> u32;
+    pub(super) fn SetDCPenColor(dc: H, color: u32) -> u32;
+    pub(super) fn SetBkColor(dc: H, color: u32) -> u32;
+    pub(super) fn CreateSolidBrush(color: u32) -> H;
+    pub(super) fn RoundRect(
+        dc: H,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        width: i32,
+        height: i32,
+    ) -> i32;
+    pub(super) fn GetTextExtentPoint32W(
+        dc: H,
+        text: *const u16,
+        count: i32,
+        size: *mut Size,
+    ) -> i32;
     pub(super) fn SetBkMode(dc: H, mode: i32) -> i32;
     pub(super) fn DeleteObject(obj: H) -> i32;
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    pub(super) fn DwmSetWindowAttribute(h: H, attribute: u32, value: *const u8, bytes: u32) -> i32;
 }
 
 #[link(name = "kernel32")]

@@ -139,9 +139,11 @@ pub(super) unsafe fn command(id: u32) {
 pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
     match m {
         0x2b if l != 0 => {
-            draw(&*(l as *const DrawItem));
+            draw_button(&*(l as *const DrawItem));
             1
         }
+        0x138 | 0x135 => control_colors(wparam as H, l, false),
+        0x133 => control_colors(wparam as H, l, true),
         0x0006 => {
             // A settings or file dialog is not the application to replay into.
             if wparam & 0xffff != 0 && !DIALOG && l != 0 && l != h && GetAncestor(l, 3) != h {
@@ -181,8 +183,7 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
             }
             release_hooks();
             unregister_shortcuts();
-            DeleteObject(LABEL);
-            DeleteObject(ICONS);
+            release_theme();
             PostQuitMessage(0);
             0
         }
@@ -191,105 +192,19 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
 }
 
 pub(super) unsafe fn init_controls() {
-    LABEL = CreateFontW(-13, 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, w!("Segoe UI"));
-    ICONS = CreateFontW(
-        -14,
-        0,
-        0,
-        0,
-        400,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        5,
-        0,
-        w!("Segoe MDL2 Assets"),
-    );
     let button =
-        |title, id, x, width| control_on(MAIN, w!("BUTTON"), title, id, x, 4, width, 30, 0x1000b);
-    REC = button(w!("Record"), 101, 5, 74);
-    PLAY = button(w!("Play"), 102, 82, 65);
-    SPEED_BTN = button(w!("1x"), 106, 150, 47);
-    LOOP_BTN = button(INFINITY.as_ptr(), 107, 200, 46);
-    SETTINGS_BTN = button(w!("Settings"), 108, 249, 30);
-    STATUS = control_on(MAIN, w!("STATIC"), w!("Ready"), 109, 8, 36, 268, 17, 0x200);
+        |title, id, x, width| control_on(MAIN, w!("BUTTON"), title, id, x, 10, width, 40, 0x1000b);
+    REC = button(w!("Record"), 101, 10, 81);
+    PLAY = button(w!("Play"), 102, 97, 68);
+    SPEED_BTN = button(w!("1x"), 106, 171, 52);
+    LOOP_BTN = button(INFINITY.as_ptr(), 107, 229, 52);
+    SETTINGS_BTN = button(w!("Settings"), 108, 287, 39);
+    STATUS = control_on(MAIN, w!("STATIC"), w!("Ready"), 109, 12, 57, 312, 19, 0x200);
+    SendMessageW(STATUS, 0x30, STATUS_FONT as W, 1);
     if REC == 0 || PLAY == 0 || SPEED_BTN == 0 || LOOP_BTN == 0 || SETTINGS_BTN == 0 || STATUS == 0
     {
         ExitProcess(4);
     }
-}
-
-static mut LABEL: H = 0;
-static mut ICONS: H = 0;
-
-// One compact row, native keyboard focus and accessibility names. Settings
-// has an icon-only face but keeps its full accessible button name.
-unsafe fn draw(d: &DrawItem) {
-    if !matches!(d.id, 101 | 102 | 106 | 107 | 108) {
-        return;
-    }
-    let dc = d.dc;
-    let disabled = d.state & 4 != 0;
-    let pressed = d.state & 1 != 0;
-    let stopping = (d.id == 101 && MODE == 1) || (d.id == 102 && MODE == 2);
-    let (mut bg, mut ink) = if stopping {
-        (0x3c38c2, 0xffffff)
-    } else {
-        match d.id {
-            101 => (0xece8fc, 0x3026a6),
-            102 => (0xe5f2e3, 0x315820),
-            _ => (0xf8f7f6, 0x403832),
-        }
-    };
-    if disabled {
-        bg = 0xeaeaea;
-        ink = 0x938e89;
-    } else if pressed {
-        bg = 0x674734;
-        ink = 0xffffff;
-    }
-    let brush = GetStockObject(18);
-    let old_bg = SetDCBrushColor(dc, bg);
-    FillRect(dc, &d.rect, brush);
-    let old_mode = SetBkMode(dc, 1);
-    let old_color = SetTextColor(dc, ink);
-    let old_font = SelectObject(dc, ICONS);
-    let icon: u16 = if stopping {
-        0xe71a
-    } else {
-        match d.id {
-            101 => 0xe7c8,
-            102 => 0xe768,
-            106 => 0xec4a,
-            107 => 0xe8ee,
-            _ => 0xe713,
-        }
-    };
-    let mut r = Rect {
-        left: 2,
-        top: 0,
-        right: if d.id == 108 { d.rect.right - 2 } else { 19 },
-        bottom: d.rect.bottom,
-    };
-    DrawTextW(dc, &icon, 1, &mut r, 0x25);
-    if d.id != 108 {
-        SelectObject(dc, LABEL);
-        let mut label = [0u16; 24];
-        let n = GetWindowTextW(d.window, label.as_mut_ptr(), 24);
-        r.left = 18;
-        r.right = d.rect.right - 2;
-        DrawTextW(dc, label.as_ptr(), n, &mut r, 0x25);
-    }
-    if d.state & 0x10 != 0 && d.state & 0x200 == 0 {
-        DrawFocusRect(dc, &d.rect);
-    }
-    SelectObject(dc, old_font);
-    SetBkMode(dc, old_mode);
-    SetTextColor(dc, old_color);
-    SetDCBrushColor(dc, old_bg);
 }
 
 struct Line {

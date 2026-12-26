@@ -121,7 +121,7 @@ pub(super) unsafe fn open_settings() {
             inst: INST,
             icon: 0,
             cursor: LoadCursorW(0, 32512usize as *const u16),
-            bg: 16,
+            bg: PANEL_BRUSH,
             menu: null(),
             class: w!("MacroTaskSettings"),
         };
@@ -134,8 +134,8 @@ pub(super) unsafe fn open_settings() {
     let mut outer = Rect {
         left: 0,
         top: 0,
-        right: 268,
-        bottom: 216,
+        right: 312,
+        bottom: 272,
     };
     let mut main = Rect {
         left: 0,
@@ -179,48 +179,60 @@ pub(super) unsafe fn open_settings() {
         status(w!("Could not open Settings"));
         return;
     }
+    style_window(SETTINGS);
     APPLIED = false;
     let label =
-        |title, x, y, width| control_on(SETTINGS, w!("STATIC"), title, 0, x, y, width, 20, 0);
+        |title, x, y, width| control_on(SETTINGS, w!("STATIC"), title, 0, x, y, width, 28, 0x200);
     let button = |title, id, x, y, width| {
-        control_on(SETTINGS, w!("BUTTON"), title, id, x, y, width, 27, 0x10000)
+        control_on(SETTINGS, w!("BUTTON"), title, id, x, y, width, 38, 0x1000b)
     };
     for (i, name) in [w!("Record"), w!("Play"), w!("Stop")]
         .into_iter()
         .enumerate()
     {
-        let y = 10 + i as i32 * 29;
-        label(name, 12, y + 4, 80);
+        let y = 15 + i as i32 * 37;
+        label(name, 16, y, 92);
         FIELDS[i] = control_on(
             SETTINGS,
             w!("msctls_hotkey32"),
             w!(""),
             211 + i as i32,
-            96,
+            110,
             y,
-            160,
-            24,
+            186,
+            29,
             0x810000,
         );
         SendMessageW(FIELDS[i], 0x401, BINDINGS[i] as W, 0);
     }
-    SETTINGS_NOTE = label(w!("F-keys or Ctrl/Alt + key"), 12, 99, 244);
+    SETTINGS_NOTE = control_on(
+        SETTINGS,
+        w!("STATIC"),
+        w!("F-keys or Ctrl/Alt + key"),
+        206,
+        16,
+        123,
+        280,
+        20,
+        0x200,
+    );
+    SendMessageW(SETTINGS_NOTE, 0x30, STATUS_FONT as W, 1);
     TOPMOST = control_on(
         SETTINGS,
         w!("BUTTON"),
         w!("Always on top"),
         205,
-        12,
-        119,
-        244,
-        20,
+        16,
+        150,
+        280,
+        24,
         0x10003,
     );
     SendMessageW(TOPMOST, 0xf1, PINNED as W, 0);
-    let open = button(w!("Open recording"), 201, 12, 145, 119);
-    SAVE_RECORDING = button(w!("Save recording"), 202, 137, 145, 119);
-    let apply = button(w!("Apply"), 203, 12, 178, 119);
-    let cancel = button(w!("Close"), 204, 137, 178, 119);
+    let open = button(w!("Open recording"), 201, 16, 183, 136);
+    SAVE_RECORDING = button(w!("Save recording"), 202, 160, 183, 136);
+    let apply = button(w!("Apply"), 203, 16, 226, 136);
+    let cancel = button(w!("Close"), 204, 160, 226, 136);
     if FIELDS[0] == 0
         || FIELDS[1] == 0
         || FIELDS[2] == 0
@@ -284,6 +296,12 @@ unsafe fn apply() {
 
 unsafe extern "system" fn settings_wnd(h: H, m: u32, wparam: W, l: L) -> L {
     match m {
+        0x2b if l != 0 => {
+            draw_button(&*(l as *const DrawItem));
+            1
+        }
+        0x138 | 0x135 => control_colors(wparam as H, l, false),
+        0x133 => control_colors(wparam as H, l, true),
         0x111 if wparam >> 16 == 0 => {
             match wparam & 0xffff {
                 201 | 202 => {

@@ -1,10 +1,10 @@
-# MacroTask 0.3.0
+# MacroTask 0.3.1
 
 A compact, portable Windows x64 macro recorder built in Rust using native Win32 APIs. No third-party crates, installer, service, network code, webview, or bundled GUI runtime. The interface is independently designed.
 
 ## Build status
 
-Early development (v0.3.0). A simplified five-control interface and settings panel are built on the existing hybrid mouse engine and recording-boundary fixes. See [test results](TEST_PLAN.md) for measured executable size and verification. Live playback in cursor-locked applications and stop latency remain unverified. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
+Early development (v0.3.1). The five-control interface and Settings panel have a refreshed native visual design with larger, rounded buttons. The existing hybrid mouse engine and recording-boundary fixes are unchanged. See [test results](TEST_PLAN.md) for measured executable size and verification. Live playback in cursor-locked applications and stop latency remain unverified. The executable size goal is below the 36,352-byte reference target provided for comparison; this is not a measurement of a locally installed TinyTask version.
 
 ## Prerequisites (Windows 10/11 x64)
 
@@ -31,7 +31,7 @@ The benchmark script samples executable size, warm/mixed startup time to a visib
 
 ## Controls
 
-The 284 x 54 client area uses a single row of native buttons with Segoe MDL2 icons and a compact status line. Only the active Record or Play button becomes Stop. Settings holds secondary controls; new recordings always use the existing hybrid input engine.
+The 336 x 80 pixel client area uses a single row of 40-pixel-high native buttons, with rounded owner-drawn surfaces, Segoe UI text, Segoe MDL2 icons, hover/press/focus feedback and a compact status line. The application embeds a Common Controls v6 manifest and requests matching caption styling and rounded window corners when supported by Windows. Only the active Record or Play button becomes Stop. Settings holds secondary controls; new recordings always use the existing hybrid input engine.
 
 | Control | Action |
 |---|---|
@@ -45,7 +45,7 @@ The repeat count is a compact preset selector, not a custom numeric input. Fixed
 
 ### Settings
 
-Choose distinct global Record, Play and Stop shortcuts using the native hotkey fields. Function keys F1–F11 and F13–F24 are supported (F12 is reserved); Ctrl/Alt combinations with letters, numbers and common navigation keys are also supported, with optional Shift. Click Apply to activate and save preferences. Close discards unapplied preferences. Existing keys are temporarily suspended while editing, and invalid or unavailable combinations cannot be applied. A macro containing an active shortcut chord is refused at playback start so its synthetic input cannot trigger the recorder's controls; change the shortcut to play it. Prefer plain F-keys for recording boundaries so shortcut modifiers are not captured before the control key. The defaults are F8, F9 and F10. Preferences are stored beside the executable in the small `MacroTask.settings` file only when Apply succeeds. If this directory is not writable, runtime changes still apply and a save warning is shown. Recordings themselves are never saved automatically. Always-on-top is initially enabled. Open/Save operate on the current recording regardless of unapplied preference edits.
+The 312 x 272 pixel Settings client area uses the same color palette and button style, larger shortcut fields and clearer spacing. Choose distinct global Record, Play and Stop shortcuts using the native hotkey fields. Function keys F1–F11 and F13–F24 are supported (F12 is reserved); Ctrl/Alt combinations with letters, numbers and common navigation keys are also supported, with optional Shift. Click Apply to activate and save preferences. Close discards unapplied preferences. Existing keys are temporarily suspended while editing, and invalid or unavailable combinations cannot be applied. A macro containing an active shortcut chord is refused at playback start so its synthetic input cannot trigger the recorder's controls; change the shortcut to play it. Prefer plain F-keys for recording boundaries so shortcut modifiers are not captured before the control key. The defaults are F8, F9 and F10. Preferences are stored beside the executable in the small `MacroTask.settings` file only when Apply succeeds. If this directory is not writable, runtime changes still apply and a save warning is shown. Recordings themselves are never saved automatically. Always-on-top is initially enabled. Open/Save operate on the current recording regardless of unapplied preference edits.
 
 New recordings retain the time from start activation to the final stop, including silence before the first and after the last action at each playback speed. The launch delay is separate from that recorded time. Start with the Record shortcut in the target application and end using Record or Stop. Raw mouse registration begins before first-use buffer allocation; the capture boundary is set before registration, not after it. Input before registration is not capturable, because MacroTask does not capture in the background. Stop drains queued raw input through the original hotkey timestamp, discards newer packets, and reports if the bounded tail cannot be exhausted. Input occurring in the identical Windows clock tick as Stop is retained. Re-record macros created before v0.2.1 to benefit from the corrected boundaries.
 
@@ -77,6 +77,7 @@ The .loop extension and both legacy formats remain supported and are saved in th
 - `src/main.rs`: no_std crate root and module wiring
 - `src/app.rs`: native window bootstrap, hotkey registration and message loop
 - `src/ui.rs`: native controls, layout, status updates and command routing
+- `src/theme.rs`: shared native GDI control styling, typography and optional DWM styling
 - `src/settings.rs`: native Settings panel and portable preferences
 - `src/shortcuts.rs`: global shortcut registration, validation and replay conflict checks
 - `src/state.rs`: shared single-threaded event buffers, timing and application state
@@ -86,6 +87,7 @@ The .loop extension and both legacy formats remain supported and are saved in th
 - `src/win32.rs`: native Windows FFI types and declarations
 - `src/runtime.rs`: no-CRT memory primitives and panic handler
 - Cargo.toml / .cargo/config.toml: dependency-free native x64 build and size-oriented linker options
+- `app.manifest` / `build.rs`: embedded native Common Controls v6 manifest
 - build.ps1: offline release build and packaging
 - benchmark.ps1: controlled process metrics, optional local comparison
 - TEST_PLAN.md: functional acceptance tests and current verification status

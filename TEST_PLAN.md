@@ -1,4 +1,4 @@
-# MacroTask 0.3.0 - Verification and acceptance plan
+# MacroTask - Verification and acceptance plan
 
 ## Actual verification (2026-12-26)
 
@@ -117,3 +117,17 @@ Versioned build SHA-256: `4436C2A1D06936E93F250F77EF6F3B65916B2B0F9F861210C4584D
 For live acceptance, close all older MacroTask instances; open v0.3.0, click Settings and change the shortcuts to three unoccupied function keys or Ctrl/Alt chords, Apply, reopen Settings and restart the application to verify persistence. Test duplicate/unavailable choices and Close without Apply. Open a known LOP1/2/3 file in Settings, save a copy, and record a fresh macro. Check Record/Play become Stop only while active; use the dedicated Stop shortcut during unlimited looping and a long wait. Verify the main window and settings at multiple display scales and the pin option on/off. The raw capture engine remains default and the prior live movement acceptance checks still apply without selecting a capture mode.
 
 Versioned executable SHA-256: `6DDAE497A65B26A2C1A0989EFFBA9F6576356B76369C427132B44FF047ADD369`.
+
+## Native visual refresh (v0.3.1)
+
+| Check | Result |
+|---|---|
+| Offline release, cargo check, format | Passed; 27,648 bytes (27.0 KiB); zero external Rust crates |
+| Isolated regression suite | 3 passed, 0 failed, 1 opt-in physical cursor test ignored |
+| Main window | Live client measured 336 x 80 physical pixels; 40-pixel-high controls, five controls retained, rounded surfaces, icon/label groups checked visually including 0.5x and 10x presets |
+| Settings window | Live client measured 312 x 272 physical pixels; shortcut fields, pin, Open/Save/Apply/Close present; owner disabled during Settings and restored on close; screenshot inspected |
+| Native visual styling | Embedded Common Controls v6 manifest confirmed; native control hover/press/focus/disabled drawing implemented; optional DWM styling falls back to system caption on unsupported Windows |
+| Recording and playback | Underlying engine, formats and shortcut behavior unchanged; live physical input not re-tested. The isolated smoke environment could not register the dedicated Stop shortcut. |
+| Layout and performance | Fixed physical-pixel layout retained; high-DPI and current idle/startup benchmark not re-verified. |
+
+Both dist/MacroTask.exe and dist/MacroTask-0.3.1.exe were built from the same release executable. SHA-256: `E9A39EEE36FF2FE5417F6D19A966F9893564A9778083EA31E4F5E6774857C7D0`.

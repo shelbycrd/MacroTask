@@ -48,6 +48,7 @@ use checks::{
     UnhookWindowsHookEx, UnregisterHotKey, WindowFromPhysicalPoint,
 };
 mod state;
+mod theme;
 mod ui;
 mod win32;
 
@@ -57,6 +58,7 @@ use recorder::*;
 use settings::*;
 use shortcuts::*;
 use state::*;
+use theme::*;
 use ui::*;
 use win32::*;
 
