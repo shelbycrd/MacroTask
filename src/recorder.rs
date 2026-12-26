@@ -21,7 +21,7 @@ pub(super) unsafe fn record_event(kind: u32, a: i32, b: i32, c: u32) {
         return;
     }
     write(
-        addr_of_mut!(EVENTS).cast::<Event>().add(COUNT),
+        EVENTS.add(COUNT),
         Event {
             t: elapsed as u32,
             kind,
@@ -58,6 +58,13 @@ pub(super) unsafe fn start_record() {
     if MODE != 0 {
         return;
     }
+    if EVENTS.is_null() {
+        EVENTS = allocate_events();
+        if EVENTS.is_null() {
+            status(w!("Insufficient memory"));
+            return;
+        }
+    }
     KEY_HOOK = SetWindowsHookExW(13, Some(key_hook), INST, 0);
     MOUSE_HOOK = SetWindowsHookExW(14, Some(mouse_hook), INST, 0);
     if KEY_HOOK == 0 || MOUSE_HOOK == 0 {
@@ -70,7 +77,8 @@ pub(super) unsafe fn start_record() {
     START = now();
     MODE = 1;
     refresh();
-    status(w!("Recording | F8 to finish"));
+    LAST_SECOND = 0;
+    recording_status(0);
 }
 pub(super) unsafe fn end_record() {
     if MODE != 1 {

@@ -1,13 +1,7 @@
 use super::*;
 pub(super) const MAX: usize = 100_000;
 pub(super) const MAX_MS: u32 = 86_400_000;
-pub(super) const EMPTY: Event = Event {
-    t: 0,
-    kind: 0,
-    a: 0,
-    b: 0,
-    c: 0,
-};
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(super) struct Event {
@@ -18,8 +12,11 @@ pub(super) struct Event {
     pub(super) c: u32,
 }
 const _: [(); 20] = [(); size_of::<Event>()];
-pub(super) static mut EVENTS: [Event; MAX] = [EMPTY; MAX];
-pub(super) static mut LOADING: [Event; MAX] = [EMPTY; MAX];
+// Allocate before starting capture, never from a hook. Windows reclaims the active buffer at exit.
+pub(super) static mut EVENTS: *mut Event = null_mut();
+pub(super) unsafe fn allocate_events() -> *mut Event {
+    VirtualAlloc(null_mut(), MAX * size_of::<Event>(), 0x3000, 4).cast()
+}
 pub(super) static mut PATH: [u16; 1024] = [0; 1024];
 pub(super) static mut COUNT: usize = 0;
 pub(super) static mut MODE: u8 = 0; // 0 idle, 1 recording, 2 playback
@@ -59,5 +56,7 @@ pub(super) unsafe fn now() -> u64 {
     ((q / FREQ) as u64) * 1000 + (((q % FREQ) as u64) * 1000) / (FREQ as u64)
 }
 pub(super) unsafe fn event(i: usize) -> Event {
-    read(addr_of!(EVENTS).cast::<Event>().add(i))
+    read(EVENTS.add(i))
 }
+
+pub(super) static mut LAST_SECOND: usize = 0;

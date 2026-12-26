@@ -25,17 +25,17 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
     let mut bounds = Rect {
         left: 0,
         top: 0,
-        right: 308,
-        bottom: 94,
+        right: 284,
+        bottom: 82,
     };
-    if AdjustWindowRectEx(&mut bounds, 0x00c80000, 0, 8) == 0 {
+    if AdjustWindowRectEx(&mut bounds, 0x00ca0000, 0, 8) == 0 {
         ExitProcess(3);
     }
     MAIN = CreateWindowExW(
         8,
         w!("MacroTaskWindow"),
         w!("MacroTask"),
-        0x00c80000,
+        0x00ca0000,
         0x80000000u32 as i32,
         0x80000000u32 as i32,
         bounds.right - bounds.left,
@@ -57,11 +57,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
     refresh();
     ShowWindow(MAIN, 5);
     UpdateWindow(MAIN);
-    if !HOTKEYS {
-        DIALOG = true;
-        MessageBoxW(MAIN,w!("One or more hotkeys are unavailable. If F10 is unavailable, playback is disabled for safety."),w!("MacroTask"),0x30);
-        DIALOG = false;
-    }
+    ready();
     let mut msg: Msg = core::mem::zeroed();
     loop {
         let mut budget = 128;
@@ -69,6 +65,9 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
             budget -= 1;
             if msg.message == 0x12 {
                 ExitProcess(0);
+            }
+            if msg.message == 0x100 && msg.w == 9 && IsDialogMessageW(MAIN, &mut msg) != 0 {
+                continue;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

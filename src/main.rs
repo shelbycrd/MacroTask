@@ -1,5 +1,5 @@
-#![no_std]
-#![no_main]
+#![cfg_attr(not(test), no_std, no_main)]
+#![cfg_attr(test, allow(dead_code, unused_imports))]
 #![allow(non_snake_case)]
 #![cfg_attr(
     not(all(target_os = "windows", target_arch = "x86_64")),
@@ -11,7 +11,7 @@ compile_error!("MacroTask currently targets x86_64-pc-windows-msvc.");
 use core::{
     mem::size_of,
     panic::PanicInfo,
-    ptr::{addr_of, addr_of_mut, null, null_mut, read, write},
+    ptr::{addr_of_mut, null, null_mut, read, write},
 };
 
 const fn wide<const N: usize>(s: &[u8]) -> [u16; N] {
@@ -31,10 +31,18 @@ macro_rules! w {
 }
 
 mod app;
+#[cfg(test)]
+mod checks;
 mod macro_file;
 mod playback;
 mod recorder;
+#[cfg(not(test))]
 mod runtime;
+#[cfg(test)]
+use checks::{
+    now, CallNextHookEx, GetAncestor, GetForegroundWindow, SendInput, SetCursorPos,
+    SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPoint,
+};
 mod state;
 mod ui;
 mod win32;

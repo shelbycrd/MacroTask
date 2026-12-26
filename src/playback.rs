@@ -102,7 +102,7 @@ pub(super) unsafe fn start_play() {
     START = now() + 350;
     TIMER = timeBeginPeriod(1) == 0;
     refresh();
-    status(w!("Playing | F10 to stop"));
+    playing_status();
 }
 pub(super) unsafe fn dispatch_event(e: Event) -> bool {
     if e.kind == 1 {
@@ -163,7 +163,12 @@ pub(super) unsafe fn playback_tick() -> u32 {
             status(w!("Recording limit reached"));
             return u32::MAX;
         }
-        return (MAX_MS as u64 - elapsed) as u32;
+        let seconds = elapsed as usize / 1000;
+        if seconds != LAST_SECOND {
+            LAST_SECOND = seconds;
+            recording_status(seconds);
+        }
+        return 1000 - (elapsed % 1000) as u32;
     }
     if MODE != 2 {
         return u32::MAX;
@@ -193,20 +198,23 @@ pub(super) unsafe fn playback_tick() -> u32 {
         budget -= 1;
     }
     if INDEX == COUNT {
+        if REPEAT != 0 && REMAINING <= 1 {
+            finish_play(null());
+            return u32::MAX;
+        }
         if !release_inputs() {
             finish_play(w!("Release blocked; check held inputs"));
             return u32::MAX;
         }
-        if REPEAT == 0 || REMAINING > 1 {
+        {
             if REPEAT != 0 {
                 REMAINING -= 1;
+                playing_status();
             }
             FINAL_DELAY = true;
             START = now() + 250;
             return 250;
         }
-        finish_play(null());
-        return u32::MAX;
     }
     0
 }

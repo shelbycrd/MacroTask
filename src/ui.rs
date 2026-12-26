@@ -17,39 +17,24 @@ pub(super) unsafe fn refresh() {
         if MODE == 1 {
             w!("End F8")
         } else {
-            w!("Rec F8")
+            w!("Record F8")
         },
     );
 }
 pub(super) unsafe fn ready() {
-    let mut out = [0u16; 48];
-    let prefix = b"Ready | ";
-    let mut n = 0;
-    for b in prefix {
-        out[n] = *b as u16;
-        n += 1;
+    if !STOP_HOTKEY {
+        status(w!("F10 unavailable - playback disabled"));
+        return;
     }
-    let mut digits = [0u16; 10];
-    let mut d = 0;
-    let mut v = COUNT;
-    loop {
-        digits[d] = (v % 10) as u16 + 48;
-        d += 1;
-        v /= 10;
-        if v == 0 {
-            break;
-        }
+    if !HOTKEYS {
+        status(w!("F8 or F9 busy - use buttons"));
+        return;
     }
-    while d > 0 {
-        d -= 1;
-        out[n] = digits[d];
-        n += 1;
-    }
-    for b in b" events" {
-        out[n] = *b as u16;
-        n += 1;
-    }
-    status(out.as_ptr());
+    Line::new()
+        .text(b"Ready  |  ")
+        .number(COUNT)
+        .text(if COUNT == 1 { b" event" } else { b" events" })
+        .show();
 }
 pub(super) unsafe fn control(
     class: *const u16,
@@ -75,7 +60,7 @@ pub(super) unsafe fn control(
         INST,
         null_mut(),
     );
-    SendMessageW(h, 0x30, GetStockObject(17) as W, 1);
+    SendMessageW(h, 0x30, LABEL as W, 1);
     h
 }
 pub(super) unsafe fn command(id: u32) {
@@ -132,9 +117,9 @@ pub(super) unsafe fn command(id: u32) {
                     LOOP_BTN,
                     match REPEAT {
                         1 => w!("Once"),
-                        2 => w!("2 runs"),
-                        5 => w!("5 runs"),
-                        10 => w!("10 runs"),
+                        2 => w!("2x"),
+                        5 => w!("5x"),
+                        10 => w!("10x"),
                         _ => w!("Loop"),
                     },
                 );
@@ -145,14 +130,7 @@ pub(super) unsafe fn command(id: u32) {
                 let next = !PINNED;
                 if SetWindowPos(MAIN, if next { -1 } else { -2 }, 0, 0, 0, 0, 0x13) != 0 {
                     PINNED = next;
-                    SetWindowTextW(
-                        PIN_BTN,
-                        if PINNED {
-                            w!("Pin: on")
-                        } else {
-                            w!("Pin: off")
-                        },
-                    );
+                    SetWindowTextW(PIN_BTN, if PINNED { w!("On") } else { w!("Off") });
                 } else {
                     status(w!("Could not change pin"));
                 }
@@ -160,9 +138,17 @@ pub(super) unsafe fn command(id: u32) {
         }
         _ => {}
     }
+    if (106..=108).contains(&id) {
+        InvalidateRect([SPEED_BTN, LOOP_BTN, PIN_BTN][id as usize - 106], null(), 0);
+    }
 }
 pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
     match m {
+        0x2b if l != 0 => {
+            draw(&*(l as *const DrawItem));
+            1
+        }
+
         0x0006 => {
             if wparam & 0xffff != 0 && l != 0 && l != h {
                 PREV = l;
@@ -198,6 +184,8 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
             for i in 101..=103 {
                 UnregisterHotKey(h, i);
             }
+            DeleteObject(LABEL);
+            DeleteObject(ICONS);
             PostQuitMessage(0);
             0
         }
@@ -206,15 +194,35 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
 }
 
 pub(super) unsafe fn init_controls() {
-    REC = control(w!("BUTTON"), w!("Record"), 101, 8, 8, 71, 27, 0x10000);
-    PLAY = control(w!("BUTTON"), w!("Play F9"), 102, 84, 8, 71, 27, 0x10000);
-    STOP = control(w!("BUTTON"), w!("Stop F10"), 103, 160, 8, 71, 27, 0x10000);
-    SPEED_BTN = control(w!("BUTTON"), w!("1x"), 106, 236, 8, 64, 27, 0x10000);
-    OPEN = control(w!("BUTTON"), w!("Open"), 104, 8, 40, 71, 25, 0x10000);
-    SAVE = control(w!("BUTTON"), w!("Save"), 105, 84, 40, 71, 25, 0x10000);
-    LOOP_BTN = control(w!("BUTTON"), w!("Once"), 107, 160, 40, 71, 25, 0x10000);
-    PIN_BTN = control(w!("BUTTON"), w!("Pin: on"), 108, 236, 40, 64, 25, 0x10000);
-    STATUS = control(w!("STATIC"), w!("Ready"), 109, 9, 70, 292, 20, 0);
+    LABEL = CreateFontW(-13, 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, w!("Segoe UI"));
+    ICONS = CreateFontW(
+        -14,
+        0,
+        0,
+        0,
+        400,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        w!("Segoe MDL2 Assets"),
+    );
+    let button = |title, id, x, y, width, height| {
+        control(w!("BUTTON"), title, id, x, y, width, height, 0x1000b)
+    };
+    REC = button(w!("Record F8"), 101, 5, 4, 96, 29);
+    PLAY = button(w!("Play F9"), 102, 104, 4, 85, 29);
+    STOP = button(w!("Stop F10"), 103, 192, 4, 87, 29);
+    OPEN = button(w!("Open"), 104, 5, 36, 57, 24);
+    SAVE = button(w!("Save"), 105, 65, 36, 54, 24);
+    SPEED_BTN = button(w!("1x"), 106, 122, 36, 45, 24);
+    LOOP_BTN = button(w!("Once"), 107, 170, 36, 62, 24);
+    PIN_BTN = button(w!("On"), 108, 235, 36, 44, 24);
+    STATUS = control(w!("STATIC"), w!("Ready"), 109, 8, 62, 270, 18, 0x200);
     if REC == 0
         || PLAY == 0
         || STOP == 0
@@ -226,5 +234,120 @@ pub(super) unsafe fn init_controls() {
         || STATUS == 0
     {
         ExitProcess(4);
+    }
+}
+
+static mut LABEL: H = 0;
+static mut ICONS: H = 0;
+// Owner-drawn native buttons retain keyboard focus, click handling and window text.
+unsafe fn draw(d: &DrawItem) {
+    if !(101..=108).contains(&d.id) {
+        return;
+    }
+    let dc = d.dc;
+    let disabled = d.state & 4 != 0;
+    let pressed = d.state & 1 != 0;
+    let (mut bg, mut ink) = match d.id {
+        101 if MODE == 1 => (0x3531bd, 0xffffff),
+        101 => (0xe5e5ff, 0x3128ad),
+        102 => (0xe2f4dd, 0x365e14),
+        108 if PINNED => (0xfbe7d9, 0x864521),
+        _ => (0xffffff, 0x483628),
+    };
+    if disabled {
+        bg = 0xeaeaea;
+        ink = 0x807770;
+    } else if pressed {
+        bg = 0x674734;
+        ink = 0xffffff;
+    }
+    let brush = GetStockObject(18);
+    let old_bg = SetDCBrushColor(dc, bg);
+    FillRect(dc, &d.rect, brush);
+    let old_mode = SetBkMode(dc, 1);
+    let old_color = SetTextColor(dc, ink);
+    let old_font = SelectObject(dc, ICONS);
+    let icon = [
+        0xe7c8u16,
+        0xe768,
+        0xe71a,
+        0xe8b7,
+        0xe74e,
+        0xec4a,
+        0xe8ee,
+        if PINNED { 0xe77a } else { 0xe718 },
+    ][(d.id - 101) as usize];
+    let mut r = Rect {
+        left: 2,
+        top: 0,
+        right: 21,
+        bottom: d.rect.bottom,
+    };
+    DrawTextW(dc, &icon, 1, &mut r, 0x25);
+    SelectObject(dc, LABEL);
+    let mut label = [0u16; 24];
+    let n = GetWindowTextW(d.window, label.as_mut_ptr(), 24);
+    r.left = 19;
+    r.right = d.rect.right - 2;
+    DrawTextW(dc, label.as_ptr(), n, &mut r, 0x25);
+    if d.state & 0x10 != 0 && d.state & 0x200 == 0 {
+        DrawFocusRect(dc, &d.rect);
+    }
+    SelectObject(dc, old_font);
+    SetBkMode(dc, old_mode);
+    SetTextColor(dc, old_color);
+    SetDCBrushColor(dc, old_bg);
+}
+struct Line {
+    buf: [u16; 64],
+    len: usize,
+}
+impl Line {
+    fn new() -> Self {
+        Self {
+            buf: [0; 64],
+            len: 0,
+        }
+    }
+    fn text(mut self, s: &[u8]) -> Self {
+        for &b in s {
+            self.buf[self.len] = b as u16;
+            self.len += 1;
+        }
+        self
+    }
+    fn number(mut self, v: usize) -> Self {
+        if v >= 10 {
+            self = self.number(v / 10);
+        }
+        self.text(&[48 + (v % 10) as u8])
+    }
+    unsafe fn show(self) {
+        status(self.buf.as_ptr());
+    }
+}
+pub(super) unsafe fn recording_status(seconds: usize) {
+    Line::new()
+        .text(b"Recording  |  ")
+        .number(seconds / 60)
+        .text(&[
+            58,
+            48 + (seconds % 60 / 10) as u8,
+            48 + (seconds % 10) as u8,
+        ])
+        .text(b"  |  F8 to finish")
+        .show();
+}
+pub(super) unsafe fn playing_status() {
+    if REPEAT == 0 {
+        status(w!("Playing  |  Loop  |  F10 to stop"));
+    } else {
+        Line::new()
+            .text(b"Playing  |  Run ")
+            .number((REPEAT - REMAINING + 1) as usize)
+            .text(b"/")
+            .number(REPEAT as usize)
+            .text(b"  |  F10 to stop")
+            .show();
     }
 }

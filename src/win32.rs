@@ -164,7 +164,7 @@ extern "system" {
     pub(super) fn SetWindowTextW(h: H, text: *const u16) -> i32;
     pub(super) fn EnableWindow(h: H, enabled: i32) -> i32;
     pub(super) fn SendMessageW(h: H, msg: u32, w: W, l: L) -> L;
-    pub(super) fn MessageBoxW(h: H, text: *const u16, caption: *const u16, flags: u32) -> i32;
+
 }
 #[link(name = "kernel32")]
 extern "system" {
@@ -199,4 +199,57 @@ extern "system" {
 extern "system" {
     pub(super) fn timeBeginPeriod(ms: u32) -> u32;
     pub(super) fn timeEndPeriod(ms: u32) -> u32;
+}
+
+#[repr(C)]
+pub(super) struct DrawItem {
+    pub kind: u32,
+    pub id: u32,
+    pub item: u32,
+    pub action: u32,
+    pub state: u32,
+    pub window: H,
+    pub dc: H,
+    pub rect: Rect,
+    pub data: usize,
+}
+const _: [(); 64] = [(); size_of::<DrawItem>()];
+#[link(name = "user32")]
+extern "system" {
+    pub(super) fn IsDialogMessageW(h: H, msg: *mut Msg) -> i32;
+    pub(super) fn GetWindowTextW(h: H, out: *mut u16, n: i32) -> i32;
+    pub(super) fn FillRect(dc: H, r: *const Rect, brush: H) -> i32;
+    pub(super) fn DrawTextW(dc: H, s: *const u16, n: i32, r: *mut Rect, flags: u32) -> i32;
+    pub(super) fn DrawFocusRect(dc: H, r: *const Rect) -> i32;
+    pub(super) fn InvalidateRect(h: H, r: *const Rect, erase: i32) -> i32;
+}
+#[link(name = "gdi32")]
+extern "system" {
+    pub(super) fn CreateFontW(
+        height: i32,
+        width: i32,
+        esc: i32,
+        angle: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strike: u32,
+        charset: u32,
+        output: u32,
+        clip: u32,
+        quality: u32,
+        pitch: u32,
+        face: *const u16,
+    ) -> H;
+    pub(super) fn SelectObject(dc: H, obj: H) -> H;
+    pub(super) fn SetTextColor(dc: H, color: u32) -> u32;
+    pub(super) fn SetDCBrushColor(dc: H, color: u32) -> u32;
+    pub(super) fn SetBkMode(dc: H, mode: i32) -> i32;
+    pub(super) fn DeleteObject(obj: H) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    pub(super) fn VirtualAlloc(base: *mut u8, size: usize, kind: u32, protect: u32) -> *mut u8;
+    pub(super) fn VirtualFree(base: *mut u8, size: usize, kind: u32) -> i32;
 }

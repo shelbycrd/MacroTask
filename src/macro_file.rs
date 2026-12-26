@@ -51,8 +51,11 @@ pub(super) unsafe fn file_dialog(save: bool) {
         }
         return;
     }
+    transfer(f.file, save);
+}
+pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     let h = CreateFileW(
-        f.file,
+        path,
         if save { 0x40000000 } else { 0x80000000 },
         if save { 0 } else { 1 },
         null_mut(),
@@ -67,7 +70,7 @@ pub(super) unsafe fn file_dialog(save: bool) {
     if save {
         let header = [MAGIC, COUNT as u32];
         let ok = write_exact(h, header.as_ptr().cast(), 8)
-            && write_exact(h, addr_of!(EVENTS).cast(), (COUNT * 20) as u32);
+            && write_exact(h, EVENTS.cast(), (COUNT * 20) as u32);
         CloseHandle(h);
         status(if ok {
             w!("Macro saved")
@@ -80,8 +83,14 @@ pub(super) unsafe fn file_dialog(save: bool) {
     let mut ok = read_exact(h, header.as_mut_ptr().cast(), 8);
     let count = header[1] as usize;
     ok = ok && header[0] == MAGIC && count > 0 && count <= MAX;
+    let staging = if ok { allocate_events() } else { null_mut() };
+    if ok && staging.is_null() {
+        CloseHandle(h);
+        status(w!("Insufficient memory"));
+        return;
+    }
     if ok {
-        ok = read_exact(h, addr_of_mut!(LOADING).cast(), (count * 20) as u32);
+        ok = read_exact(h, staging.cast(), (count * 20) as u32);
     }
     if ok {
         let mut tail = 0u8;
@@ -92,7 +101,7 @@ pub(super) unsafe fn file_dialog(save: bool) {
     if ok {
         let mut last = 0;
         for i in 0..count {
-            let e = read(addr_of!(LOADING).cast::<Event>().add(i));
+            let e = read(staging.add(i));
             if !valid(e, last) {
                 ok = false;
                 break;
@@ -101,15 +110,16 @@ pub(super) unsafe fn file_dialog(save: bool) {
         }
     }
     if !ok {
+        if !staging.is_null() {
+            VirtualFree(staging.cast(), 0, 0x8000);
+        }
         status(w!("Invalid or unsupported macro"));
         return;
     }
-    for i in 0..count {
-        write(
-            addr_of_mut!(EVENTS).cast::<Event>().add(i),
-            read(addr_of!(LOADING).cast::<Event>().add(i)),
-        );
+    if !EVENTS.is_null() {
+        VirtualFree(EVENTS.cast(), 0, 0x8000);
     }
+    EVENTS = staging;
     COUNT = count;
     refresh();
     ready();

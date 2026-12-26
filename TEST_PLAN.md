@@ -7,17 +7,21 @@
 | Original archive located and extracted | Passed |
 | Original archive retained | Passed |
 | Cargo package, executable, entry symbol and window name updated | Source-level pass |
-| Fixed repeat presets and pin control | Implemented, runtime pending |
-| Modal-dialog command guard and bounded message processing | Implemented, runtime pending |
-| Input-release retry and failure status | Implemented, runtime pending |
-| Release build | Passed: offline, 13,312 bytes before and after modularization; no compiler warnings after refactor |
-| Rust / MSVC / Windows SDK | Build and linking verified |
-| Source organization | Nine Rust modules; release build verified |
-| Size | 13,312 bytes (13 KiB) |
-| Idle memory, idle CPU, startup | Benchmark attempted; process did not close within 3 seconds, no valid metrics; process later exited |
-| Record / replay fidelity, emergency stop | Not measured |
+| Offline MSVC build, formatting and cargo check | Passed. 15,360 bytes, zero dependencies |
+| Live UI | Record, Stop, speed, repeat, pin, shutdown and F10 conflict warning checked. Playback disabled while F10 unavailable. |
+| Isolated checks | Two tests passed. Synthetic hooks and clock, simulated input delivery, real Windows file I/O. All 16 finite speed/repeat combinations, continuous repeat interruption, held-input cleanup, macro round trip, six malformed files, limits and shortcut guards. |
+| Live replay, timing fidelity and emergency stop latency | Unverified with F10 unavailable. Further checks below remain pending. |
 
-Source review is not a compilation or functional test.
+### Reproduce the isolated tests
+
+From the repository root after building, run the following in PowerShell. Direct rustc invocation avoids the GUI linker entry point for this console test harness.
+
+    rustc --edition=2021 --test src/main.rs -o target/checks.exe
+    .\target\checks.exe
+
+### Compact build benchmark
+
+Windows 10.0.26300, 12 logical processors. Five launches, three seconds idle per run. All five closed cleanly. Startup samples in ms were 359.73, 130.46, 107.83, 118.54 and 125.36. Median startup was 125.36 ms, working set 14,786,560 bytes, private memory 2,326,528 bytes and normalized idle CPU 0.0000% at sample precision. The earlier three-run compact build with static buffers used 5,812,224 private bytes and 9,932,800 working-set bytes at the median. Private memory fell while the measured working set rose. These short samples do not establish long-term performance.
 
 ## Functional acceptance
 
