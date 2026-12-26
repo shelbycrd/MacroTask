@@ -145,3 +145,11 @@ Internal milestones 0.2.x–0.3.x preceded the first release. The release retain
 Five startup and three-second idle samples on Windows 10.0.26300, 12 logical processors: startup samples 295.65, 119.01, 115.49, 100.73, 121.95 ms; median 119.01 ms. Median working set 9,912,320 bytes (9.45 MiB), private memory 1,646,592 bytes (1.57 MiB), normalized idle CPU 0.0000% at measurement precision. All five processes opened and closed cleanly. These are idle-only samples, not recording or playback performance.
 
 The release ZIP contains only MacroTask.exe and README.md; its executable matches the standalone file by SHA-256. No recordings, settings or credentials are included. Remaining manual acceptance: physical cursor accuracy, interactive global shortcuts, stop latency, cursor-locked playback and high-DPI layout. Treat this first release as an early preview, not a fully verified stable release.
+
+## Embedded app icon (v0.1.1)
+
+- Added an original blue/white play-and-loop mark, with 16, 24, 32, 48 and 128 pixel images embedded as native Windows icon resources. Main and Settings window classes load resource ID 101; the Windows-associated executable icon was extracted and visually checked.
+- Offline formatting, check and optimized build passed; 4 isolated regression tests passed, 1 opt-in physical cursor test ignored. The capture/playback code and file schemas are unchanged.
+- Size: 35,328 bytes (34.5 KiB), versus 29,184 bytes (28.5 KiB) in v0.1.0. SHA-256: 7F1214FC0C9268BB71F9AC8B9D79E81DFEF0385A605741B50439676D54FF1691.
+- Five launches with three-second idle samples on Windows 10.0.26300, 12 logical processors: startup samples 551.67, 171.04, 136.15, 173.18, 165.57 ms; median 171.04 ms. Median working set 15,745,024 bytes (15.02 MiB), private memory 2,437,120 bytes (2.32 MiB), normalized idle CPU 0.0000% at measurement precision. All five processes opened and closed cleanly. Higher working set and startup in this run versus v0.1.0; not recording/playback metrics or a causal attribution.
+- The v0.1.0 release/tag remains unchanged. v0.1.1 portable archive contains only executable and README; standalone and archived executable hashes match.

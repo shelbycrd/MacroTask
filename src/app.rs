@@ -19,7 +19,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
         cls_extra: 0,
         wnd_extra: 0,
         inst: INST,
-        icon: LoadIconW(0, 32512usize as *const u16),
+        icon: LoadIconW(INST, 101usize as *const u16),
         cursor: LoadCursorW(0, 32512usize as *const u16),
         bg: PANEL_BRUSH,
         menu: null(),

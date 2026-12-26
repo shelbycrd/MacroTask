@@ -147,7 +147,7 @@ pub(super) unsafe fn open_settings() {
             cls_extra: 0,
             wnd_extra: 0,
             inst: INST,
-            icon: 0,
+            icon: LoadIconW(INST, 101usize as *const u16),
             cursor: LoadCursorW(0, 32512usize as *const u16),
             bg: PANEL_BRUSH,
             menu: null(),
