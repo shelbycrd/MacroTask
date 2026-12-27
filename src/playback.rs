@@ -1,4 +1,62 @@
 use super::*;
+pub(super) static mut PAUSED: bool = false;
+pub(super) static mut PAUSE_REQUEST: bool = false;
+static mut PAUSED_AT: u64 = 0;
+static mut NEXT_PROGRESS: u64 = 0;
+
+// Suspend only between gestures. Never strand a held input or synthesize
+// a second press when resuming. Emergency Stop remains active in mode 2.
+unsafe fn pause_if_safe() -> bool {
+    if !PAUSE_REQUEST || BUTTONS != 0 || (0..256).any(|i| KEYS[i] != 0) {
+        return false;
+    }
+    PAUSED_AT = now();
+    PAUSE_REQUEST = false;
+    PAUSED = true;
+    if TIMER {
+        timeEndPeriod(1);
+        TIMER = false;
+    }
+    refresh();
+    playing_status();
+    true
+}
+pub(super) unsafe fn toggle_pause() {
+    if MODE != 2 {
+        return;
+    }
+    if PAUSED {
+        if !STOP_HOTKEY {
+            finish_play(w!("Stop shortcut unavailable"));
+            return;
+        }
+        if GetForegroundWindow() == MAIN {
+            if PREV == 0 || IsWindow(PREV) == 0 || SetForegroundWindow(PREV) == 0 {
+                status(w!("Cannot restore target"));
+                return;
+            }
+        }
+        START += now().saturating_sub(PAUSED_AT);
+        TIMER = timeBeginPeriod(1) == 0;
+        PAUSED = false;
+    } else {
+        PAUSE_REQUEST = !PAUSE_REQUEST;
+        if pause_if_safe() {
+            return;
+        }
+        // A toolbar click can take focus mid-chord. Return it before
+        // continuing, or abort through the normal input-release path.
+        if GetForegroundWindow() == MAIN
+            && (PREV == 0 || IsWindow(PREV) == 0 || SetForegroundWindow(PREV) == 0)
+        {
+            finish_play(w!("Cannot restore target"));
+            return;
+        }
+    }
+    refresh();
+    playing_status();
+}
+
 pub(super) unsafe fn send_key(vk: u16, scan: u16, flags: u32) -> bool {
     let scan_mode = scan != 0;
     let input = Input {
@@ -81,6 +139,8 @@ pub(super) unsafe fn finish_play(message: *const u16) {
     if MODE != 2 {
         return;
     }
+    PAUSED = false;
+    PAUSE_REQUEST = false;
     MODE = 0;
     let released = release_inputs();
     if TIMER {
@@ -117,6 +177,7 @@ pub(super) unsafe fn start_play() {
     REMAINING = REPEAT;
     MODE = 2;
     START = now() + 350;
+    NEXT_PROGRESS = START;
     TIMER = timeBeginPeriod(1) == 0;
     refresh();
     playing_status();
@@ -210,7 +271,7 @@ pub(super) unsafe fn playback_tick() -> u32 {
         }
         return 1000 - (elapsed % 1000) as u32;
     }
-    if MODE != 2 {
+    if MODE != 2 || PAUSED {
         return u32::MAX;
     }
     let n = now();
@@ -220,6 +281,10 @@ pub(super) unsafe fn playback_tick() -> u32 {
     if FINAL_DELAY {
         FINAL_DELAY = false;
         INDEX = 0;
+    }
+    if n >= NEXT_PROGRESS {
+        playing_status();
+        NEXT_PROGRESS = n + 200;
     }
     // Bound work per cycle so UI and emergency hotkeys remain responsive.
     let mut budget = 16;
@@ -235,6 +300,9 @@ pub(super) unsafe fn playback_tick() -> u32 {
             return u32::MAX;
         }
         INDEX += 1;
+        if pause_if_safe() {
+            return u32::MAX;
+        }
         budget -= 1;
     }
     if INDEX == COUNT {
@@ -242,6 +310,10 @@ pub(super) unsafe fn playback_tick() -> u32 {
         // for keyboard-only macros and Desktop mode. Keep held input active
         // until the actual recording endpoint or an emergency stop.
         if HAS_DURATION {
+            if NEXT_PROGRESS != u64::MAX {
+                playing_status();
+                NEXT_PROGRESS = u64::MAX;
+            }
             let due = START + scaled_time(DURATION, SPEED);
             let n = now();
             if n < due {
@@ -259,10 +331,15 @@ pub(super) unsafe fn playback_tick() -> u32 {
         {
             if REPEAT != 0 {
                 REMAINING -= 1;
-                playing_status();
             }
             FINAL_DELAY = true;
+            INDEX = 0;
+            playing_status();
             START = now() + 250;
+            NEXT_PROGRESS = START;
+            if pause_if_safe() {
+                return u32::MAX;
+            }
             return 250;
         }
     }

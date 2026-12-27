@@ -7,7 +7,19 @@ pub(super) unsafe fn status(s: *const u16) {
 
 pub(super) unsafe fn refresh() {
     let idle = MODE == 0;
-    EnableWindow(EDIT_BTN, (idle && COUNT > 0) as i32);
+    EnableWindow(EDIT_BTN, (MODE == 2 || (idle && COUNT > 0)) as i32);
+    SetWindowTextW(
+        EDIT_BTN,
+        if MODE != 2 {
+            w!("Edit")
+        } else if PAUSED {
+            w!("Resume")
+        } else if PAUSE_REQUEST {
+            w!("Cancel")
+        } else {
+            w!("Pause")
+        },
+    );
     EnableWindow(REC, (MODE <= 1) as i32);
     EnableWindow(
         PLAY,
@@ -191,7 +203,7 @@ pub(super) unsafe fn command(id: u32) {
         }
         108 if MODE == 0 => open_settings(),
         111 if MODE == 0 => open_editor(),
-
+        111 if MODE == 2 => toggle_pause(),
         110 if MODE == 0 => open_clicker(),
         _ => {}
     }
@@ -408,14 +420,23 @@ pub(super) unsafe fn recording_status(seconds: usize) {
         .show();
 }
 pub(super) unsafe fn playing_status() {
-    if REPEAT == 0 {
-        status(w!("Playing  |  Unlimited"));
+    let mut line = Line::new().text(if PAUSED {
+        b"Paused "
+    } else if PAUSE_REQUEST {
+        b"Pausing "
     } else {
-        Line::new()
-            .text(b"Playing  |  ")
+        b"Playing "
+    });
+    if REPEAT != 0 {
+        line = line
             .number((REPEAT - REMAINING + 1) as usize)
             .text(b"/")
-            .number(REPEAT as usize)
-            .show();
+            .number(REPEAT as usize);
     }
+    line.text(b"\r\n")
+        .number(INDEX)
+        .text(b" / ")
+        .number(COUNT)
+        .text(b" events")
+        .show();
 }

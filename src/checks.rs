@@ -266,10 +266,91 @@ fn reject_invalid_fields_and_validate_shortcuts() {
     }
 }
 
+// Keep this in the single mutable-state regression to avoid concurrent
+// access to the simulated clock and playback globals.
+unsafe fn pause_regression() {
+    let saved = (
+        EVENTS,
+        COUNT,
+        HAS_DURATION,
+        DURATION,
+        CLOCK,
+        STOP_HOTKEY,
+        SPEED,
+        REPEAT,
+        SENT,
+    );
+    let mut seq = [
+        Event {
+            t: 20,
+            kind: 1,
+            a: 65,
+            b: 30,
+            c: 0,
+        },
+        Event {
+            t: 60,
+            kind: 1,
+            a: 65,
+            b: 30,
+            c: 128,
+        },
+    ];
+    EVENTS = seq.as_mut_ptr();
+    COUNT = 2;
+    HAS_DURATION = true;
+    DURATION = 100;
+    STOP_HOTKEY = true;
+    SPEED = 200;
+    REPEAT = 2;
+    start_play();
+    assert_eq!(playback_tick(), 350);
+    toggle_pause();
+    CLOCK += 2000;
+    assert!(PAUSED && !TIMER && playback_tick() == u32::MAX && INDEX == 0);
+    toggle_pause();
+    assert_eq!(playback_tick(), 350);
+    CLOCK = START + 10;
+    assert_eq!(playback_tick(), 20);
+    toggle_pause();
+    assert!(PAUSE_REQUEST && !PAUSED && KEYS[65] != 0);
+    toggle_pause();
+    assert!(!PAUSE_REQUEST);
+    toggle_pause();
+    CLOCK += 20;
+    assert_eq!(playback_tick(), u32::MAX);
+    assert!(PAUSED && INDEX == 2 && KEYS[65] == 0 && SENT == saved.8 + 2);
+    CLOCK += 700;
+    toggle_pause();
+    assert_eq!(playback_tick(), 20);
+    CLOCK += 20;
+    assert_eq!(playback_tick(), 250);
+    CLOCK += 50;
+    toggle_pause();
+    CLOCK += 600;
+    toggle_pause();
+    assert_eq!(playback_tick(), 200);
+    toggle_pause();
+    finish_play(null());
+    assert!(!PAUSED && !PAUSE_REQUEST && !TIMER && MODE == 0);
+    (
+        EVENTS,
+        COUNT,
+        HAS_DURATION,
+        DURATION,
+        CLOCK,
+        STOP_HOTKEY,
+        SPEED,
+        REPEAT,
+        SENT,
+    ) = saved;
+}
+
 // All mutable state is exercised in one test, on one thread.
 #[test]
 fn record_store_replay_and_interrupt() {
     unsafe {
+        pause_regression();
         // Minimized/startup-to-tray state must reject even queued commands.
         TRAY_HIDDEN = true;
         command(101);
