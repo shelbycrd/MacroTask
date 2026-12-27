@@ -84,6 +84,9 @@ unsafe fn command(id: u32) {
     }
 }
 pub(super) unsafe fn PeekMessageW(msg: *mut Msg, _: H, min: u32, max: u32, flags: u32) -> i32 {
+    if min == 0x312 && max == 0x312 && flags == 1 {
+        return 0;
+    }
     assert!(min == 0xff && max == 0xff && flags == 1);
     if QUEUE_INDEX == QUEUE_LEN {
         return 0;
@@ -267,6 +270,14 @@ fn reject_invalid_fields_and_validate_shortcuts() {
 #[test]
 fn record_store_replay_and_interrupt() {
     unsafe {
+        // Minimized/startup-to-tray state must reject even queued commands.
+        TRAY_HIDDEN = true;
+        command(101);
+        command(102);
+        command(107);
+        hotkey_message(101, 0x77 << 16, GetTickCount());
+        assert!(MODE == 0 && COUNT == 0 && REPEAT == 0);
+        TRAY_HIDDEN = false;
         assert!(REPEAT == 0);
         for count in [1, 2, 5, 10, 0] {
             command(107);
@@ -926,6 +937,7 @@ fn record_store_replay_and_interrupt() {
             }
             assert!(MODE == 0 && BUTTONS == 0);
         }
+        super::tray::tray_regression();
         release_hooks();
         unregister_shortcuts();
         OWN_POINT_X = i32::MIN;

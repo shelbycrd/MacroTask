@@ -48,8 +48,10 @@ use checks::{
     RegisterHotKey, RegisterRawInputDevices, SendInput, SetPhysicalCursorPos, SetWindowsHookExW,
     UnhookWindowsHookEx, UnregisterHotKey, WindowFromPhysicalPoint,
 };
+mod startup;
 mod state;
 mod theme;
+mod tray;
 mod ui;
 mod win32;
 
@@ -59,8 +61,10 @@ use playback::*;
 use recorder::*;
 use settings::*;
 use shortcuts::*;
+use startup::*;
 use state::*;
 use theme::*;
+use tray::*;
 use ui::*;
 use win32::*;
 

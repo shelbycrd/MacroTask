@@ -6,6 +6,7 @@ static mut FIELDS: [H; 3] = [0; 3];
 static mut SETTINGS_NOTE: H = 0;
 static mut SAVE_RECORDING: H = 0;
 static mut TOPMOST: H = 0;
+static mut STARTUP_BOX: H = 0;
 static mut APPLIED: bool = false;
 pub(super) static mut SETTINGS_ERROR: bool = false;
 const CONFIG_MAGIC: u32 = 0x3153544d; // MTS1
@@ -170,7 +171,7 @@ pub(super) unsafe fn open_settings() {
         }
         REGISTERED = true;
     }
-    SETTINGS = owned_panel(w!("MacroTaskSettings"), w!("MacroTask Settings"), 312, 302);
+    SETTINGS = owned_panel(w!("MacroTaskSettings"), w!("MacroTask Settings"), 312, 364);
     if SETTINGS == 0 {
         status(w!("Could not open Settings"));
         return;
@@ -225,15 +226,29 @@ pub(super) unsafe fn open_settings() {
         0x10003,
     );
     SendMessageW(TOPMOST, 0xf1, PINNED as W, 0);
-    let open = button(w!("Open recording"), 201, 16, 213, 136);
-    SAVE_RECORDING = button(w!("Save recording"), 202, 160, 213, 136);
-    let apply = button(w!("Save settings"), 203, 16, 256, 136);
-    let cancel = button(w!("Close"), 204, 160, 256, 136);
+    STARTUP_BOX = control_on(
+        SETTINGS,
+        w!("BUTTON"),
+        w!("Run on Windows startup"),
+        207,
+        16,
+        211,
+        280,
+        24,
+        0x10003,
+    );
+    label(w!("Applies now. Minimize to tray; X exits."), 16, 237, 280);
+    refresh_startup_checkbox();
+    let open = button(w!("Open recording"), 201, 16, 275, 136);
+    SAVE_RECORDING = button(w!("Save recording"), 202, 160, 275, 136);
+    let apply = button(w!("Save settings"), 203, 16, 318, 136);
+    let cancel = button(w!("Close"), 204, 160, 318, 136);
     if FIELDS[0] == 0
         || FIELDS[1] == 0
         || FIELDS[2] == 0
         || SETTINGS_NOTE == 0
         || TOPMOST == 0
+        || STARTUP_BOX == 0
         || open == 0
         || SAVE_RECORDING == 0
         || apply == 0
@@ -251,6 +266,45 @@ pub(super) unsafe fn open_settings() {
     EnableWindow(MAIN, 0);
     ShowWindow(SETTINGS, 5);
     SetFocus(FIELDS[0]);
+}
+
+unsafe fn refresh_startup_checkbox() {
+    let state = startup_state();
+    SendMessageW(
+        STARTUP_BOX,
+        0xf1,
+        matches!(state, StartupState::Current | StartupState::Other) as W,
+        0,
+    );
+    EnableWindow(STARTUP_BOX, (state != StartupState::Error) as i32);
+    match state {
+        StartupState::Other => note(
+            w!("Startup points to another copy. Turn off, then on to update."),
+            true,
+        ),
+        StartupState::Error => note(w!("Cannot read Windows startup registration."), true),
+        _ => {}
+    }
+}
+unsafe fn toggle_startup() {
+    let enable = SendMessageW(STARTUP_BOX, 0xf0, 0, 0) == 1;
+    let ok = set_startup(enable);
+    refresh_startup_checkbox();
+    if ok {
+        note(
+            if enable {
+                w!("Startup enabled. Next sign-in opens in tray.")
+            } else {
+                w!("Windows startup disabled.")
+            },
+            false,
+        );
+    } else {
+        note(
+            w!("Could not change startup. Check path length or registry access."),
+            true,
+        );
+    }
 }
 
 pub(super) unsafe fn close_settings() {
@@ -350,6 +404,7 @@ unsafe extern "system" fn settings_wnd(h: H, m: u32, wparam: W, l: L) -> L {
                     EnableWindow(SAVE_RECORDING, (COUNT > 0) as i32);
                 }
                 203 => apply(),
+                207 => toggle_startup(),
                 204 => close_settings(),
                 _ => {}
             }

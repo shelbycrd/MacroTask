@@ -21,7 +21,7 @@ Get-FileHash .\MacroTask.exe -Algorithm SHA256
 | Stop (F10) | Stop recording or playback |
 | Speed | 0.5×, 1×, 2× or 4× |
 | Repeat | Unlimited (default), 1, 2, 5 or 10 runs |
-| Settings | Configure shortcuts, always-on-top, and open/save recordings |
+| Settings | Configure shortcuts, always-on-top, Windows startup, and open/save recordings |
 | Clicker (current source) | Open the independent Auto Clicker panel |
 
 Playback starts after a brief launch delay. Repeats have a 250 ms gap. The active Record or Play button becomes Stop.
@@ -31,6 +31,12 @@ Playback starts after a brief launch delay. Repeats have a 250 ms gap. The activ
 Use the gear button to change the global shortcuts. Record and Play must have different shortcuts; Stop can share either. Unavailable or invalid shortcuts display an error. Select Save settings to keep preferences across restarts. Settings are stored in `MacroTask.settings` beside the executable.
 
 Recordings are not automatically saved. Use Settings to save or open a `.loop` file. Existing supported legacy recordings can still be opened.
+
+## Windows startup and notification area (current source build)
+
+In **Settings**, check **Run on Windows startup** to launch MacroTask at your next Windows sign-in, without showing its main window. This checkbox takes effect immediately and is OFF by default. Uncheck it to remove the current-user startup entry; no administrator access or installer is necessary. Windows may independently disable startup apps or delay them. If you move the portable executable, open Settings in the new location, turn startup off and back on to update its path. Disable startup before deleting the executable.
+
+Minimize the main window to the notification area (check the hidden-icons arrow if necessary). Double-click the MacroTask icon or right-click and select **Open** to restore. Select **Exit** from the tray menu or close the main window with **X** to quit completely. Minimizing or quitting stops recording, playback and clicking; any recording kept in memory is lost on exit unless saved. Global shortcuts and input hooks are inactive while hidden, and re-enabled when Open restores the window. No macro starts automatically. A second ordinary launch opens the existing instance instead of starting another. If Windows cannot register the tray icon, MacroTask keeps or restores a visible window.
 
 ## Auto Clicker (current source build)
 

@@ -132,7 +132,13 @@ pub(super) unsafe extern "system" fn key_hook(code: i32, _w: W, l: L) -> L {
         }
         // The native hook precedes the posted WM_HOTKEY. Begin capture here
         // so a subsequent sent keyboard callback cannot overtake the hotkey.
-        if MODE == 0 && !DIALOG && !up && record_binding_matches(k.vk) && capture_ready() {
+        if MODE == 0
+            && !DIALOG
+            && !TRAY_HIDDEN
+            && !up
+            && record_binding_matches(k.vk)
+            && capture_ready()
+        {
             if begin_capture(k.time) {
                 START_KEY_HELD = k.vk;
                 EARLY_START = true;

@@ -124,7 +124,7 @@ pub(super) unsafe fn owned_panel(
 static INFINITY: [u16; 2] = [0x221e, 0];
 
 pub(super) unsafe fn command(id: u32) {
-    if DIALOG {
+    if DIALOG || TRAY_HIDDEN {
         return;
     }
     match id {
@@ -194,6 +194,9 @@ pub(super) unsafe fn command(id: u32) {
 }
 
 pub(super) unsafe fn hotkey_message(id: W, data: L, tick: u32) {
+    if TRAY_HIDDEN {
+        return;
+    }
     if clicker_emergency(id, data) {
         return;
     }
@@ -219,7 +222,29 @@ pub(super) unsafe fn hotkey_message(id: W, data: L, tick: u32) {
 }
 
 pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
+    if taskbar_created(m) {
+        return 0;
+    }
     match m {
+        TRAY_MESSAGE => {
+            tray_message(wparam, l);
+            0
+        }
+        OPEN_MESSAGE => {
+            restore_window();
+            0
+        }
+        0x112 if wparam & 0xfff0 == 0xf020 => {
+            hide_to_tray();
+            0
+        }
+        0x11 => 1, // WM_QUERYENDSESSION
+        0x16 if wparam != 0 => {
+            TRAY_HIDDEN = true;
+            stop_automation();
+            DestroyWindow(h);
+            0
+        } // WM_ENDSESSION
         0x02e0 => {
             dpi_changed(h, wparam, l);
             0
@@ -240,6 +265,9 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
         0x0111 => {
             if wparam >> 16 == 0 {
                 let id = (wparam & 0xffff) as u32;
+                if TRAY_HIDDEN {
+                    return 0;
+                }
                 if id == 101 && MODE == 0 && !DIALOG {
                     start_record_from(GetMessageTime() as u32, true);
                 } else if id == 101 && MODE == 1 {
@@ -265,10 +293,13 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
             0
         }
         0x0010 => {
+            TRAY_HIDDEN = true; // block reentrant activation while closing
+            stop_automation();
             DestroyWindow(h);
             0
         }
         0x0002 => {
+            remove_icon();
             close_clicker();
             if MODE == 2 {
                 finish_play(null());

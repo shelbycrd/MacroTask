@@ -1,6 +1,10 @@
 use super::*;
 #[no_mangle]
 pub unsafe extern "system" fn macrotask_entry() -> ! {
+    let startup = startup_mode();
+    if !single_instance(startup) {
+        ExitProcess(0);
+    }
     INST = GetModuleHandleW(null());
     let mut freq = 0;
     if QueryPerformanceFrequency(&mut freq) == 0 || freq <= 0 {
@@ -73,18 +77,26 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
     }
     style_window(MAIN);
     init_controls();
-    register_shortcuts(BINDINGS);
-    prepare_capture();
-    refresh();
-    ShowWindow(MAIN, 5);
-    UpdateWindow(MAIN);
-    ready();
+    init_tray();
+    // No hooks/hotkeys or macro activation while launched in the tray.
+    if !startup || !startup_hide() {
+        register_shortcuts(BINDINGS);
+        prepare_capture();
+        refresh();
+        ShowWindow(MAIN, 5);
+        UpdateWindow(MAIN);
+        ready();
+        if startup {
+            status(w!("Tray unavailable - opened normally"));
+        }
+    }
     let mut msg: Msg = core::mem::zeroed();
     loop {
         let mut budget = 128;
         while budget > 0 && PeekMessageW(&mut msg, 0, 0, 0, 1) != 0 {
             budget -= 1;
             if msg.message == 0x12 {
+                release_instance();
                 ExitProcess(0);
             }
             if msg.message == 0x312 && msg.hwnd == MAIN {
