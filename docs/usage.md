@@ -22,9 +22,27 @@ Get-FileHash .\MacroTask.exe -Algorithm SHA256
 | Speed | 0.5×, 1×, 2× or 4× |
 | Repeat | Unlimited (default), 1, 2, 5 or 10 runs |
 | Settings | Configure shortcuts, always-on-top, Windows startup, and open/save recordings |
+| Edit (current source) | Inspect or edit the active recording while idle |
+| Pause / Resume (current source) | Suspend playback between gestures, preserving the remaining delay |
 | Clicker (current source) | Open the independent Auto Clicker panel |
 
+The editor, pause controls and recent list require a build from current source. They are absent from the v0.1.1 download.
+
 Playback starts after a brief launch delay. Repeats have a 250 ms gap. The active Record or Play button becomes Stop.
+
+During playback the status shows events sent in this run and, for finite repeats, the run number. **Pause** waits for held keys or buttons to be released. While **Pausing** is displayed, playback can still send events until that gesture ends or the run finishes. **Cancel** withdraws a pending pause. Use **Stop** for immediate interruption, including while paused. Minimizing ends playback.
+
+**Resume** returns focus to the previous window when possible. Check your target first. The remaining delay continues without another launch countdown. The next event can be immediate.
+
+## Editing a recording
+
+1. Record or open a macro and select **Edit**. Rows show event number, elapsed milliseconds, delay since the previous event and action. Keyboard numbers are Windows virtual-key codes. Use Prev and Next for 64-event pages or the outer buttons to jump to the first or last event.
+2. Select an event, enter a whole number of milliseconds and choose **Set delay**. Later events and the recording endpoint shift together. Total time cannot exceed 24 hours.
+3. **Delete** removes a matching press and release together, or a single movement or scroll. Other timestamps stay fixed. Anchors, ambiguous pairs and deletions leaving no events are blocked. Review movements after removing a drag.
+4. **Trim start** shifts the first event to zero. **Trim end** removes the final idle delay and keeps the final cursor correction at the last action. It refuses to shorten a held input.
+5. **Undo** backs out one edit. **Revert** restores the recording from when the editor opened. Escape, Cancel or closing the editor discards the session. **Apply** keeps changes in memory. Use **Settings → Save recording** to write a separate copy. Edited legacy recordings use the duration-aware format when timing or event data changes.
+
+In Settings, choose a path and press **Reopen** to replace the in-memory recording. Save any edits first. The list keeps up to three distinct successful opens or saves in memory until exit. Selecting a path alone has no effect. Reopening never starts playback.
 
 ## Settings and recordings
 

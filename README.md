@@ -10,6 +10,7 @@ A tiny, portable macro recorder for Windows. Record your mouse and keyboard, the
 - Adjustable playback speed and repeat count, including continuous looping.
 - Customizable global shortcuts and persistent settings.
 - Save and reopen recordings as `.loop` files.
+- In the current source, edit event delays, trim idle time, pause between gestures, and reopen recent recordings. See the [editing guide](docs/usage.md#editing-a-recording).
 - The current source includes a separate configurable Auto Clicker and optional Windows startup-to-tray; build from source to try them before a packaged release.
 - Native Rust and Win32 implementation with zero third-party crates.
 - Fully offline, portable and lightweight.
