@@ -19,6 +19,6 @@ A tiny, portable macro recorder for Windows. Record your mouse and keyboard, the
 2. Press **F8** to record and **F8** again to stop.
 3. Press **F9** to play, or **F10** to stop at any time.
 
-No installation or Rust toolchain is needed for the prebuilt app.
+No installation, administrator privileges, or Rust toolchain is needed for the prebuilt app.
 
 MacroTask is an early preview. Use it with non-sensitive input and test your recordings before relying on them. The executable is unsigned; see the [user guide](docs/usage.md) for verification and limitations.
