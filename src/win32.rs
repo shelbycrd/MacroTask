@@ -176,7 +176,19 @@ extern "system" {
         inst: H,
         param: *mut u8,
     ) -> H;
-    pub(super) fn AdjustWindowRectEx(r: *mut Rect, style: u32, menu: i32, ex: u32) -> i32;
+    pub(super) fn AdjustWindowRectExForDpi(
+        r: *mut Rect,
+        style: u32,
+        menu: i32,
+        ex: u32,
+        dpi: u32,
+    ) -> i32;
+    pub(super) fn GetDpiForWindow(h: H) -> u32;
+    pub(super) fn GetDpiForSystem() -> u32;
+    pub(super) fn GetPropW(h: H, name: *const u16) -> H;
+    pub(super) fn SetPropW(h: H, name: *const u16, value: H) -> i32;
+    pub(super) fn GetWindow(h: H, cmd: u32) -> H;
+    pub(super) fn ScreenToClient(h: H, p: *mut Point) -> i32;
     pub(super) fn DefWindowProcW(h: H, m: u32, w: W, l: L) -> L;
     pub(super) fn ShowWindow(h: H, cmd: i32) -> i32;
     pub(super) fn UpdateWindow(h: H) -> i32;
@@ -201,10 +213,12 @@ extern "system" {
     pub(super) fn RegisterHotKey(h: H, id: i32, mods: u32, vk: u32) -> i32;
     pub(super) fn UnregisterHotKey(h: H, id: i32) -> i32;
     pub(super) fn GetAsyncKeyState(vk: i32) -> i16;
+    pub(super) fn GetMessageTime() -> i32;
     pub(super) fn GetWindowRect(h: H, r: *mut Rect) -> i32;
     pub(super) fn MonitorFromWindow(h: H, flags: u32) -> H;
     pub(super) fn GetMonitorInfoW(monitor: H, info: *mut MonitorInfo) -> i32;
     pub(super) fn SetFocus(h: H) -> H;
+    pub(super) fn GetFocus() -> H;
     pub(super) fn GetForegroundWindow() -> H;
     pub(super) fn SetForegroundWindow(h: H) -> i32;
     pub(super) fn WindowFromPhysicalPoint(p: Point) -> H;
@@ -298,6 +312,7 @@ extern "system" {
     pub(super) fn GetDlgCtrlID(h: H) -> i32;
     pub(super) fn FillRect(dc: H, r: *const Rect, brush: H) -> i32;
     pub(super) fn DrawTextW(dc: H, s: *const u16, n: i32, r: *mut Rect, flags: u32) -> i32;
+    pub(super) fn DrawFocusRect(dc: H, r: *const Rect) -> i32;
     pub(super) fn InvalidateRect(h: H, r: *const Rect, erase: i32) -> i32;
 }
 #[link(name = "gdi32")]

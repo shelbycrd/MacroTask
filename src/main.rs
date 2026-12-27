@@ -33,6 +33,7 @@ macro_rules! w {
 mod app;
 #[cfg(test)]
 mod checks;
+mod clicker;
 mod macro_file;
 mod playback;
 mod recorder;
@@ -43,8 +44,8 @@ mod shortcuts;
 #[cfg(test)]
 use checks::{
     now, CallNextHookEx, DefWindowProcW, GetAncestor, GetAsyncKeyState, GetForegroundWindow,
-    GetPhysicalCursorPos, GetRawInputData, GetTickCount, PeekMessageW, RegisterHotKey,
-    RegisterRawInputDevices, SendInput, SetPhysicalCursorPos, SetWindowsHookExW,
+    GetMessageTime, GetPhysicalCursorPos, GetRawInputData, GetTickCount, PeekMessageW,
+    RegisterHotKey, RegisterRawInputDevices, SendInput, SetPhysicalCursorPos, SetWindowsHookExW,
     UnhookWindowsHookEx, UnregisterHotKey, WindowFromPhysicalPoint,
 };
 mod state;
@@ -52,6 +53,7 @@ mod theme;
 mod ui;
 mod win32;
 
+use clicker::*;
 use macro_file::*;
 use playback::*;
 use recorder::*;

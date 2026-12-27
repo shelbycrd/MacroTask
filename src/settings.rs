@@ -39,6 +39,9 @@ fn preference_validation() {
 }
 
 unsafe fn config_path(path: &mut [u16; 1024]) -> bool {
+    config_path_with(path, b"MacroTask.settings\0")
+}
+pub(super) unsafe fn config_path_with(path: &mut [u16; 1024], suffix: &[u8]) -> bool {
     let n = GetModuleFileNameW(0, path.as_mut_ptr(), path.len() as u32) as usize;
     if n == 0 || n >= path.len() {
         return false;
@@ -46,7 +49,6 @@ unsafe fn config_path(path: &mut [u16; 1024]) -> bool {
     let Some(at) = path[..n].iter().rposition(|&c| c == 92 || c == 47) else {
         return false;
     };
-    let suffix = b"MacroTask.settings\0";
     if at + 1 + suffix.len() > path.len() {
         return false;
     }
@@ -68,22 +70,25 @@ pub(super) unsafe fn load_settings() {
 }
 
 unsafe fn read_config(path: &[u16; 1024]) -> Option<([u16; 3], bool)> {
-    let h = CreateFileW(path.as_ptr(), 0x80000000, 1, null_mut(), 3, 0x80, 0);
-    if h == -1 {
-        return None;
-    }
     let mut data = [0u32; 5];
-    let mut n = 0;
-    let mut tail = 0;
-    let ok = read_exact(h, data.as_mut_ptr().cast(), 20)
-        && ReadFile(h, &mut tail, 1, &mut n, null_mut()) != 0
-        && n == 0;
-    CloseHandle(h);
-    if ok {
+    if read_words(path, &mut data) {
         decode_config(data)
     } else {
         None
     }
+}
+pub(super) unsafe fn read_words(path: &[u16; 1024], data: &mut [u32]) -> bool {
+    let h = CreateFileW(path.as_ptr(), 0x80000000, 1, null_mut(), 3, 0x80, 0);
+    if h == -1 {
+        return false;
+    }
+    let mut n = 0;
+    let mut tail = 0;
+    let ok = read_exact(h, data.as_mut_ptr().cast(), (data.len() * 4) as u32)
+        && ReadFile(h, &mut tail, 1, &mut n, null_mut()) != 0
+        && n == 0;
+    CloseHandle(h);
+    ok
 }
 
 unsafe fn save_settings(keys: [u16; 3], pin: bool) -> bool {
@@ -93,6 +98,18 @@ unsafe fn save_settings(keys: [u16; 3], pin: bool) -> bool {
 
 // Save through a new temporary file; failed writes leave prior preferences intact.
 unsafe fn save_config(path: &[u16; 1024], keys: [u16; 3], pin: bool) -> bool {
+    save_words(
+        path,
+        &[
+            CONFIG_MAGIC,
+            keys[0] as u32,
+            keys[1] as u32,
+            keys[2] as u32,
+            pin as u32,
+        ],
+    )
+}
+pub(super) unsafe fn save_words(path: &[u16; 1024], data: &[u32]) -> bool {
     let Some(n) = path.iter().position(|&c| c == 0) else {
         return false;
     };
@@ -105,14 +122,8 @@ unsafe fn save_config(path: &[u16; 1024], keys: [u16; 3], pin: bool) -> bool {
     if h == -1 {
         return false;
     }
-    let data = [
-        CONFIG_MAGIC,
-        keys[0] as u32,
-        keys[1] as u32,
-        keys[2] as u32,
-        pin as u32,
-    ];
-    let ok = write_exact(h, data.as_ptr().cast(), 20) && FlushFileBuffers(h) != 0;
+    let ok =
+        write_exact(h, data.as_ptr().cast(), (data.len() * 4) as u32) && FlushFileBuffers(h) != 0;
     let closed = CloseHandle(h) != 0;
     if ok && closed && MoveFileExW(tmp.as_ptr(), path.as_ptr(), 9) != 0 {
         true
@@ -159,55 +170,11 @@ pub(super) unsafe fn open_settings() {
         }
         REGISTERED = true;
     }
-    let mut outer = Rect {
-        left: 0,
-        top: 0,
-        right: 312,
-        bottom: 302,
-    };
-    let mut main = Rect {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    let style = 0x80c80000;
-    let ex = 0x80 | if PINNED { 8 } else { 0 };
-    AdjustWindowRectEx(&mut outer, style, 0, ex);
-    GetWindowRect(MAIN, &mut main);
-    let width = outer.right - outer.left;
-    let height = outer.bottom - outer.top;
-    let mut monitor: MonitorInfo = core::mem::zeroed();
-    monitor.size = size_of::<MonitorInfo>() as u32;
-    if GetMonitorInfoW(MonitorFromWindow(MAIN, 2), &mut monitor) != 0 {
-        main.left = main
-            .left
-            .min(monitor.work.right - width)
-            .max(monitor.work.left);
-        main.top = main
-            .top
-            .min(monitor.work.bottom - height)
-            .max(monitor.work.top);
-    }
-    SETTINGS = CreateWindowExW(
-        ex,
-        w!("MacroTaskSettings"),
-        w!("MacroTask Settings"),
-        style,
-        main.left,
-        main.top,
-        width,
-        height,
-        MAIN,
-        0,
-        INST,
-        null_mut(),
-    );
+    SETTINGS = owned_panel(w!("MacroTaskSettings"), w!("MacroTask Settings"), 312, 302);
     if SETTINGS == 0 {
         status(w!("Could not open Settings"));
         return;
     }
-    style_window(SETTINGS);
     APPLIED = false;
     SETTINGS_ERROR = false;
     let label =
@@ -245,7 +212,7 @@ pub(super) unsafe fn open_settings() {
         48,
         0,
     );
-    SendMessageW(SETTINGS_NOTE, 0x30, STATUS_FONT as W, 1);
+    SendMessageW(SETTINGS_NOTE, 0x30, font_for(SETTINGS_NOTE, 1) as W, 1);
     TOPMOST = control_on(
         SETTINGS,
         w!("BUTTON"),
@@ -358,6 +325,10 @@ unsafe fn apply() {
 
 unsafe extern "system" fn settings_wnd(h: H, m: u32, wparam: W, l: L) -> L {
     match m {
+        0x02e0 => {
+            dpi_changed(h, wparam, l);
+            0
+        }
         0x2b if l != 0 => {
             draw_button(&*(l as *const DrawItem));
             1

@@ -73,6 +73,9 @@ pub(super) unsafe fn now() -> u64 {
 pub(super) unsafe fn GetTickCount() -> u32 {
     CLOCK as u32
 }
+pub(super) unsafe fn GetMessageTime() -> i32 {
+    CLOCK as i32
+}
 // Exercise the exact deferred stop/finalization path used by the message loop.
 unsafe fn command(id: u32) {
     super::ui::command(id);
@@ -111,12 +114,14 @@ pub(super) unsafe fn DefWindowProcW(_: H, m: u32, _: W, _: L) -> L {
     }
     0
 }
-pub(super) unsafe fn SendInput(_: u32, inp: *const Input, _: i32) -> u32 {
-    SENT += 1;
-    if (*inp).kind == 0 {
-        LAST_MOUSE = (*inp).data.mouse;
+pub(super) unsafe fn SendInput(n: u32, inp: *const Input, _: i32) -> u32 {
+    SENT += n as usize;
+    for i in 0..n {
+        if (*inp.add(i as usize)).kind == 0 {
+            LAST_MOUSE = (*inp.add(i as usize)).data.mouse;
+        }
     }
-    1
+    n
 }
 pub(super) unsafe fn RegisterRawInputDevices(
     device: *const RawDevice,
@@ -335,8 +340,8 @@ fn record_store_replay_and_interrupt() {
                 && COUNT == 2
                 && event(1).a == -7
                 && event(0).t == 100
-                && KEY_HOOK == 0
-                && MOUSE_HOOK == 0
+                && KEY_HOOK != 0
+                && MOUSE_HOOK != 0
         );
         let file = std::env::temp_dir().join(format!(
             "MacroTask-{}-{}.loop",
@@ -439,6 +444,7 @@ fn record_store_replay_and_interrupt() {
 
         // Hybrid: signed movement survives a locked pointer at (0,0), button
         // transitions and wheels stay in packet order, and anchors are explicit.
+        release_hooks();
         HYBRID = true;
         CURSOR = Point { x: 0, y: 0 };
         RAW_OK = false;
@@ -494,7 +500,7 @@ fn record_store_replay_and_interrupt() {
         assert!(event(before + 1).kind == POSITION_ANCHOR && event(before + 1).a == -100);
         assert!(event(before + 2).kind == RELATIVE_MOVE);
         command(103);
-        assert!(MODE == 0 && !RAW_REGISTERED && REMOVALS == 1 && REGISTRATIONS == 2);
+        assert!(MODE == 0 && RAW_REGISTERED && REMOVALS == 0 && REGISTRATIONS == 2);
         assert!(event(COUNT - 1).kind == POSITION_ANCHOR && event(COUNT - 1).a == -92);
         let count = COUNT;
         raw_message(1, CURSOR, GetTickCount());
@@ -568,16 +574,20 @@ fn record_store_replay_and_interrupt() {
         // Boundary regression: registration takes time, a first device packet
         // is posted during setup, and F8 arrives ahead of the queued tail.
         // Exercise tick-counter wraparound by placing the session near 2^32.
+        release_hooks();
+        REGISTER_DELAY = 7;
+        assert!(prepare_capture());
+        REGISTER_DELAY = 0;
         CLOCK = (u32::MAX as u64) - 3;
         let base = CLOCK;
         let tick = |offset: u64| (base + offset) as u32;
         HYBRID = true;
         CURSOR = Point { x: 10, y: 10 };
         OWN_POINT_X = 10;
-        REGISTER_DELAY = 7;
         command(101);
-        REGISTER_DELAY = 0;
-        assert!(MODE == 1 && CLOCK == base + 7);
+        assert!(MODE == 1 && CLOCK == base);
+        println!("Simulated registration cost: 7 ms before; 0 ms on armed activation");
+        CLOCK = base + 7;
         RAW_PACKET.mouse.flags = 0;
         RAW_PACKET.mouse.buttons = 0;
         RAW_PACKET.mouse.dx = 3;
@@ -632,7 +642,7 @@ fn record_store_replay_and_interrupt() {
         end_record_at(tick(20));
         assert!(STOPPING && MODE == 1 && RAW_REGISTERED);
         complete_recording();
-        assert!(MODE == 0 && !STOPPING && !RAW_REGISTERED && DURATION == 20);
+        assert!(MODE == 0 && !STOPPING && RAW_REGISTERED && DURATION == 20);
         assert!(
             COUNT == 6 && event(2).kind == RELATIVE_MOVE && event(2).a == 7 && event(2).t == 10
         );
@@ -767,6 +777,160 @@ fn record_store_replay_and_interrupt() {
             BLOCK_HOTKEY = 0;
         }
         BINDINGS = DEFAULT_BINDINGS;
+        // Exercise actual UI WM_COMMAND and native hotkey dispatch, including
+        // a first key callback that overtakes WM_HOTKEY and same-tick raw input.
+        release_hooks();
+        HYBRID = true;
+        assert!(prepare_capture());
+        assert!(register_shortcuts(BINDINGS));
+        CLOCK += 100;
+        let begin = CLOCK;
+        OWN_POINT_X = 10;
+        CURSOR = Point { x: 10, y: 10 };
+        RAW_PACKET.mouse.flags = 0;
+        RAW_PACKET.mouse.dx = 0;
+        RAW_PACKET.mouse.dy = 0;
+        RAW_PACKET.mouse.buttons = 2;
+        super::ui::wnd(MAIN, 0x111, 101, 0);
+        assert!(MODE == 1 && CLOCK == begin);
+        raw_message(1, CURSOR, GetTickCount()); // activation release is over UI
+        assert!(COUNT == 0);
+        k.time = GetTickCount();
+        k.vk = 65;
+        k.flags = 0;
+        key_hook(0, 0, &k as *const _ as L);
+        RAW_PACKET.mouse.buttons = 0;
+        RAW_PACKET.mouse.dx = 3;
+        raw_message(1, Point { x: 13, y: 10 }, GetTickCount());
+        assert!(
+            COUNT == 3 && event(0).kind == 1 && event(0).t == 0 && event(2).kind == RELATIVE_MOVE
+        );
+        command(103);
+        CLOCK += 10;
+        let mut start = KeyboardHook {
+            vk: 0x77,
+            scan: 0,
+            flags: 0,
+            time: GetTickCount(),
+            extra: 0,
+        };
+        key_hook(0, 0, &start as *const _ as L);
+        assert!(MODE == 1 && COUNT == 0);
+        k.time = GetTickCount();
+        key_hook(0, 0, &k as *const _ as L);
+        start.flags = 0x80;
+        key_hook(0, 0, &start as *const _ as L);
+        raw_message(1, Point { x: 16, y: 10 }, GetTickCount());
+        assert!(COUNT == 3 && event(0).a == 65 && event(0).t == 0);
+        hotkey_message(101, 0x77 << 16, start.time);
+        assert!(MODE == 1 && COUNT == 3); // duplicate posted message is not Stop
+        CLOCK += 10;
+        hotkey_message(103, 0x79 << 16, GetTickCount());
+        complete_recording();
+        assert!(MODE == 0);
+        // A delayed duplicate Record message after Stop cannot reopen capture.
+        CLOCK += 100;
+        start.time = GetTickCount();
+        start.flags = 0;
+        key_hook(0, 0, &start as *const _ as L);
+        assert!(MODE == 1);
+        start.flags = 0x80;
+        key_hook(0, 0, &start as *const _ as L);
+        CLOCK += 1;
+        hotkey_message(103, 0x79 << 16, GetTickCount());
+        complete_recording();
+        hotkey_message(101, 0x77 << 16, start.time);
+        assert!(MODE == 0);
+        let count = COUNT;
+        key_hook(0, 0, &k as *const _ as L);
+        raw_message(1, CURSOR, GetTickCount());
+        assert!(COUNT == count); // never retain idle input
+                                 // A later key overtakes mouse packets queued immediately after start.
+                                 // Preserve the earlier mouse deadline, equal-tick packet order, and
+                                 // a distinct stop pause rather than compressing them to the key time.
+        CLOCK += 10;
+        command(101);
+        let origin = CLOCK;
+        CLOCK = origin + 17;
+        k.time = GetTickCount();
+        key_hook(0, 0, &k as *const _ as L);
+        raw_message(1, Point { x: 18, y: 10 }, (origin + 2) as u32);
+        CLOCK = origin + 41;
+        command(103);
+        assert!(DURATION == 41 && event(0).kind == POSITION_ANCHOR && event(0).t == 2);
+        assert!(event(1).kind == RELATIVE_MOVE && event(1).t == 2);
+        assert!(event(2).kind == 1 && event(2).t == 17);
+        assert!(event(COUNT - 1).t == 41);
+        // A toolbar packet just before Stop must not replace the last external
+        // cursor anchor, even though the pointer has returned to our UI.
+        command(101);
+        CLOCK += 3;
+        raw_message(1, Point { x: 23, y: 10 }, GetTickCount());
+        CLOCK += 5;
+        raw_message(1, Point { x: 10, y: 10 }, GetTickCount());
+        command(103);
+        assert!(
+            event(COUNT - 1).kind == POSITION_ANCHOR
+                && event(COUNT - 1).a == 23
+                && event(COUNT - 1).t == 8
+        );
+        for speed in [50, 100, 200, 400] {
+            assert!(scaled_time(17, speed) * speed as u64 >= 1700);
+            assert!(scaled_time(41, speed) >= scaled_time(17, speed));
+        }
+        // Non-divisible deadlines at every speed, both sides of a loop.
+        COUNT = 4;
+        DURATION = 83;
+        HAS_DURATION = true;
+        MACRO_HYBRID = false;
+        for (i, (t, kind)) in [(1, 0x201), (13, 0x202), (31, 0x201), (39, 0x202)]
+            .into_iter()
+            .enumerate()
+        {
+            write(
+                EVENTS.add(i),
+                Event {
+                    t,
+                    kind,
+                    a: 30,
+                    b: 30,
+                    c: 0,
+                },
+            );
+        }
+        for speed in [50, 100, 200, 400] {
+            SPEED = speed;
+            REPEAT = 2;
+            command(102);
+            assert!(MODE == 2);
+            let mut expected = SENT;
+            for pass in 0..2 {
+                let origin = START;
+                CLOCK = origin - 1;
+                assert_eq!(playback_tick(), 1);
+                assert!(SENT == expected);
+                for t in [1, 13, 31, 39] {
+                    CLOCK = origin + scaled_time(t, speed) - 1;
+                    playback_tick();
+                    assert!(SENT == expected);
+                    CLOCK += 1;
+                    playback_tick();
+                    expected += 1;
+                    assert!(SENT == expected);
+                }
+                CLOCK = origin + scaled_time(83, speed) - 1;
+                assert_eq!(playback_tick(), 1);
+                assert!(MODE == 2);
+                CLOCK += 1;
+                assert_eq!(playback_tick(), if pass == 0 { 250 } else { u32::MAX });
+            }
+            assert!(MODE == 0 && BUTTONS == 0);
+        }
+        release_hooks();
+        unregister_shortcuts();
+        OWN_POINT_X = i32::MIN;
+        CURSOR = Point { x: 30, y: 30 };
+        super::clicker::scheduler_regression(|delta| CLOCK += delta, || SENT);
     }
 }
 
@@ -810,5 +974,102 @@ fn physical_pixel_roundtrip() {
         for (expected, observed) in result {
             assert_eq!(expected, observed);
         }
+    }
+}
+
+// Optional wall-clock diagnostic. The actual scheduler and Windows wait API
+// are used; SendInput, pointer and clock origin are controlled by the harness.
+// Run alone with --ignored --exact checks::wall_clock_scheduler_probe.
+#[test]
+#[ignore = "wall-clock diagnostic; no physical input"]
+fn wall_clock_scheduler_probe() {
+    use std::time::Instant;
+    unsafe {
+        if EVENTS.is_null() {
+            EVENTS = allocate_events();
+        }
+        assert!(!EVENTS.is_null());
+        MODE = 0;
+        COUNT = 4;
+        HAS_DURATION = true;
+        MACRO_HYBRID = false;
+        DURATION = 125;
+        REPEAT = 1;
+        STOP_HOTKEY = true;
+        for (i, (t, kind)) in [(1, 0x201), (19, 0x202), (47, 0x201), (83, 0x202)]
+            .into_iter()
+            .enumerate()
+        {
+            write(
+                EVENTS.add(i),
+                Event {
+                    t,
+                    kind,
+                    a: 30,
+                    b: 30,
+                    c: 0,
+                },
+            );
+        }
+        let mut errors = Vec::new();
+        for speed in [50, 100, 200, 400] {
+            SPEED = speed;
+            for _ in 0..3 {
+                CLOCK = 0;
+                let real = Instant::now();
+                let before = SENT;
+                command(102);
+                assert!(MODE == 2);
+                let origin = START as f64;
+                let mut index = 0;
+                let deadlines = [1, 19, 47, 83];
+                while MODE == 2 {
+                    CLOCK = real.elapsed().as_millis() as u64;
+                    let wait = playback_tick();
+                    let actual = real.elapsed().as_secs_f64() * 1000.0 - origin;
+                    while index < SENT - before {
+                        assert!(index < 4);
+                        errors.push(actual - deadlines[index] as f64 * 100.0 / speed as f64);
+                        index += 1;
+                    }
+                    if MODE == 2 && wait != 0 && wait != u32::MAX {
+                        win32::MsgWaitForMultipleObjectsEx(0, null(), wait, 0x04ff, 4);
+                    }
+                    assert!(real.elapsed().as_secs() < 5);
+                }
+                assert_eq!(index, 4);
+            }
+        }
+        errors.sort_by(|a, b| a.total_cmp(b));
+        let mut abs: Vec<f64> = errors.iter().map(|x| x.abs()).collect();
+        abs.sort_by(|a, b| a.total_cmp(b));
+        println!("playback dispatch n={} min_signed_ms={:.3} p95_abs_ms={:.3} median_abs_ms={:.3} max_signed_ms={:.3}",errors.len(),errors[0],abs[(abs.len()-1)*95/100],abs[abs.len()/2],errors[errors.len()-1]);
+        let mut stops = Vec::new();
+        SPEED = 100;
+        for _ in 0..20 {
+            command(102);
+            CLOCK = START + 1;
+            playback_tick();
+            assert!(BUTTONS == 1);
+            let start = Instant::now();
+            command(103);
+            stops.push(start.elapsed().as_secs_f64() * 1e6);
+            assert!(MODE == 0 && BUTTONS == 0);
+        }
+        stops.sort_by(|a, b| a.total_cmp(b));
+        println!(
+            "stop handler n=20 median_us={:.3} p95_us={:.3}",
+            stops[10], stops[18]
+        );
+    }
+}
+
+#[test]
+#[ignore = "wall-clock diagnostic; no physical input"]
+fn wall_clock_clicker_probe() {
+    unsafe {
+        CURSOR = Point { x: 30, y: 30 };
+        OWN_POINT_X = i32::MIN;
+        super::clicker::wall_probe(|time| CLOCK = time, || SENT);
     }
 }

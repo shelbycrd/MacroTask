@@ -6,12 +6,12 @@ pub(super) unsafe fn status(s: *const u16) {
 
 pub(super) unsafe fn refresh() {
     let idle = MODE == 0;
-    EnableWindow(REC, (MODE != 2) as i32);
+    EnableWindow(REC, (MODE <= 1) as i32);
     EnableWindow(
         PLAY,
         (MODE == 2 || (idle && COUNT > 0 && STOP_HOTKEY)) as i32,
     );
-    for h in [SPEED_BTN, LOOP_BTN, SETTINGS_BTN] {
+    for h in [SPEED_BTN, LOOP_BTN, SETTINGS_BTN, CLICKER_BTN] {
         EnableWindow(h, idle as i32);
     }
     SetWindowTextW(REC, if MODE == 1 { w!("Stop") } else { w!("Record") });
@@ -47,21 +47,77 @@ pub(super) unsafe fn control_on(
     height: i32,
     style: u32,
 ) -> H {
+    let dpi = window_dpi(parent);
     let h = CreateWindowExW(
         0,
         class,
         title,
         0x50000000 | style,
-        x,
-        y,
-        width,
-        height,
+        scale(x, dpi),
+        scale(y, dpi),
+        scale(width, dpi),
+        scale(height, dpi),
         parent,
         id as H,
         INST,
         null_mut(),
     );
-    SendMessageW(h, 0x30, LABEL as W, 1);
+    SendMessageW(h, 0x30, font_for(h, 0) as W, 1);
+    h
+}
+
+// Both auxiliary panels share the same native window policy and monitor-fit
+// calculation. This also avoids duplicating resource/positioning code.
+pub(super) unsafe fn owned_panel(
+    class: *const u16,
+    title: *const u16,
+    width: i32,
+    height: i32,
+) -> H {
+    let style = 0x80c80000;
+    let ex = 0x80 | if PINNED { 8 } else { 0 };
+    let mut bounds = Rect {
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: height,
+    };
+    if !adjust_bounds(&mut bounds, style, ex, window_dpi(MAIN)) {
+        return 0;
+    }
+    let mut main: Rect = core::mem::zeroed();
+    GetWindowRect(MAIN, &mut main);
+    let width = bounds.right - bounds.left;
+    let height = bounds.bottom - bounds.top;
+    let mut monitor: MonitorInfo = core::mem::zeroed();
+    monitor.size = size_of::<MonitorInfo>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(MAIN, 2), &mut monitor) != 0 {
+        main.left = main
+            .left
+            .min(monitor.work.right - width)
+            .max(monitor.work.left);
+        main.top = main
+            .top
+            .min(monitor.work.bottom - height)
+            .max(monitor.work.top);
+    }
+    let h = CreateWindowExW(
+        ex,
+        class,
+        title,
+        style,
+        main.left,
+        main.top,
+        width,
+        height,
+        MAIN,
+        0,
+        INST,
+        null_mut(),
+    );
+    if h != 0 {
+        style_window(h);
+    }
     h
 }
 
@@ -132,12 +188,42 @@ pub(super) unsafe fn command(id: u32) {
             InvalidateRect(LOOP_BTN, null(), 0);
         }
         108 if MODE == 0 => open_settings(),
+        110 if MODE == 0 => open_clicker(),
         _ => {}
+    }
+}
+
+pub(super) unsafe fn hotkey_message(id: W, data: L, tick: u32) {
+    if clicker_emergency(id, data) {
+        return;
+    }
+    if !valid_hotkey_message(id, data) {
+        return;
+    }
+    // The initial physical Record key already opened capture in its hook.
+    if id == 101 && consume_early_start(tick) {
+        show_record_started();
+        return;
+    }
+    let action = hotkey_action(BINDINGS, MODE as u32, id);
+    if MODE == 1 && matches!(action, 101 | 103) {
+        end_record_at(tick);
+    } else if MODE == 0 && action == 101 {
+        start_record_at(tick);
+        if MODE == 1 {
+            suppress_start_modifiers(BINDINGS[0] >> 8);
+        }
+    } else {
+        command(action);
     }
 }
 
 pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
     match m {
+        0x02e0 => {
+            dpi_changed(h, wparam, l);
+            0
+        }
         0x2b if l != 0 => {
             draw_button(&*(l as *const DrawItem));
             1
@@ -153,14 +239,23 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
         }
         0x0111 => {
             if wparam >> 16 == 0 {
-                command((wparam & 0xffff) as u32);
+                let id = (wparam & 0xffff) as u32;
+                if id == 101 && MODE == 0 && !DIALOG {
+                    start_record_from(GetMessageTime() as u32, true);
+                } else if id == 101 && MODE == 1 {
+                    end_record_at(GetMessageTime() as u32);
+                } else {
+                    command(id);
+                }
             }
             0
         }
         0x0312 => {
-            if valid_hotkey_message(wparam, l) {
-                command(hotkey_action(BINDINGS, MODE as u32, wparam));
-            }
+            hotkey_message(wparam, l, GetMessageTime() as u32);
+            0
+        }
+        0x8002 => {
+            show_record_started();
             0
         }
         0x8001 => {
@@ -174,6 +269,7 @@ pub(super) unsafe extern "system" fn wnd(h: H, m: u32, wparam: W, l: L) -> L {
             0
         }
         0x0002 => {
+            close_clicker();
             if MODE == 2 {
                 finish_play(null());
             }
@@ -199,9 +295,26 @@ pub(super) unsafe fn init_controls() {
     SPEED_BTN = button(w!("1x"), 106, 171, 52);
     LOOP_BTN = button(INFINITY.as_ptr(), 107, 229, 52);
     SETTINGS_BTN = button(w!("Settings"), 108, 287, 39);
-    STATUS = control_on(MAIN, w!("STATIC"), w!("Ready"), 109, 12, 57, 312, 19, 0x200);
-    SendMessageW(STATUS, 0x30, STATUS_FONT as W, 1);
-    if REC == 0 || PLAY == 0 || SPEED_BTN == 0 || LOOP_BTN == 0 || SETTINGS_BTN == 0 || STATUS == 0
+    STATUS = control_on(MAIN, w!("STATIC"), w!("Ready"), 109, 12, 57, 224, 34, 0);
+    CLICKER_BTN = control_on(
+        MAIN,
+        w!("BUTTON"),
+        w!("Clicker"),
+        110,
+        244,
+        56,
+        82,
+        25,
+        0x1000b,
+    );
+    SendMessageW(STATUS, 0x30, font_for(STATUS, 1) as W, 1);
+    if REC == 0
+        || PLAY == 0
+        || SPEED_BTN == 0
+        || LOOP_BTN == 0
+        || SETTINGS_BTN == 0
+        || STATUS == 0
+        || CLICKER_BTN == 0
     {
         ExitProcess(4);
     }

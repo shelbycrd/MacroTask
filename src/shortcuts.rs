@@ -5,6 +5,7 @@ pub(super) const DEFAULT_BINDINGS: [u16; 3] = [0x77, 0x78, 0x79];
 pub(super) static mut BINDINGS: [u16; 3] = DEFAULT_BINDINGS;
 static mut ACTIVE: [bool; 3] = [false; 3];
 static mut REC_DOWN: [bool; 256] = [false; 256];
+static mut START_MODIFIERS: u16 = 0;
 
 // Native hot-key control encoding: low byte VK; high byte Shift/Ctrl/Alt.
 // F12 is reserved by Windows. Ordinary keys require Ctrl or Alt so a
@@ -29,7 +30,7 @@ pub(super) fn valid_binding(key: u16) -> bool {
     mods <= 7 && (function || (ordinary && mods & 6 != 0))
 }
 
-fn windows_mods(key: u16) -> u32 {
+pub(super) fn windows_mods(key: u16) -> u32 {
     let m = (key >> 8) as u32;
     ((m & 1) << 2) | (m & 2) | ((m & 4) >> 2)
 }
@@ -88,7 +89,10 @@ pub(super) fn hotkey_action(keys: [u16; 3], mode: u32, id: W) -> u32 {
 }
 
 pub(super) unsafe fn valid_hotkey_message(id: W, data: L) -> bool {
-    if DIALOG || !(101..=103).contains(&id) {
+    !DIALOG && registered_hotkey_message(id, data)
+}
+pub(super) unsafe fn registered_hotkey_message(id: W, data: L) -> bool {
+    if !(101..=103).contains(&id) {
         return false;
     }
     let i = id - 101;
@@ -118,12 +122,34 @@ unsafe fn binding_matches(vk: u32, mods: u16) -> bool {
 
 pub(super) unsafe fn reset_capture_keys() {
     REC_DOWN = [false; 256];
+    START_MODIFIERS = 0;
+}
+
+pub(super) unsafe fn record_binding_matches(vk: u32) -> bool {
+    let binding = BINDINGS[0];
+    ACTIVE[0] && (binding & 0xff) as u32 == vk && binding == (vk as u16 | (physical_mods() << 8))
+}
+
+pub(super) unsafe fn suppress_start_modifiers(mods: u16) {
+    START_MODIFIERS = mods;
 }
 
 // Do not record a configured control chord or the release of the starting
 // shortcut. Plain letters remain recordable even if Ctrl+letter is bound.
 pub(super) unsafe fn allow_capture_key(vk: u32, up: bool) -> bool {
     if vk > 254 || vk == 0 {
+        return false;
+    }
+    let modifier = match vk {
+        0x10 | 0xa0 | 0xa1 => 1,
+        0x11 | 0xa2 | 0xa3 => 2,
+        0x12 | 0xa4 | 0xa5 => 4,
+        _ => 0,
+    };
+    if START_MODIFIERS & modifier != 0 {
+        if up {
+            START_MODIFIERS &= !modifier;
+        }
         return false;
     }
     let active = ACTIVE;

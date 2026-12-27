@@ -7,6 +7,12 @@ static mut RAW_POINT_VALID: bool = false;
 static mut RAW_ANCHORED: bool = false;
 static mut RAW_LAST_MOVE: u32 = 0;
 static mut RAW_LAST_TICK: u32 = 0;
+static mut RAW_FINAL_POINT: Point = Point { x: 0, y: 0 };
+static mut RAW_FINAL_VALID: bool = false;
+static mut RAW_FINAL_TICK: u32 = 0;
+static mut EARLY_START: bool = false;
+static mut EARLY_START_TICK: u32 = 0;
+static mut START_KEY_HELD: u32 = 0;
 
 unsafe fn own_point(p: Point) -> bool {
     GetAncestor(WindowFromPhysicalPoint(p), 2) == MAIN
@@ -34,6 +40,39 @@ pub(super) unsafe fn release_hooks() {
     }
     RAW_POINT_VALID = false;
     RAW_ANCHORED = false;
+    RAW_FINAL_VALID = false;
+    EARLY_START = false;
+    START_KEY_HELD = 0;
+}
+
+// Arm the input sources before the first activation. Idle messages are
+// discarded without decoding raw packets or retaining keystrokes.
+pub(super) unsafe fn prepare_capture() -> bool {
+    if EVENTS.is_null() {
+        EVENTS = allocate_events();
+        if EVENTS.is_null() {
+            return false;
+        }
+    }
+    if KEY_HOOK == 0 {
+        KEY_HOOK = SetWindowsHookExW(13, Some(key_hook), INST, 0);
+    }
+    if HYBRID && !RAW_REGISTERED {
+        RAW_REGISTERED = register_raw(true);
+    } else if !HYBRID && MOUSE_HOOK == 0 {
+        MOUSE_HOOK = SetWindowsHookExW(14, Some(mouse_hook), INST, 0);
+    }
+    capture_ready()
+}
+
+unsafe fn capture_ready() -> bool {
+    !EVENTS.is_null()
+        && KEY_HOOK != 0
+        && if HYBRID {
+            RAW_REGISTERED
+        } else {
+            MOUSE_HOOK != 0
+        }
 }
 // QPC provides the fine-grained timeline; the originating Windows message
 // timestamp provides a queue-age estimate and an explicit capture boundary.
@@ -67,13 +106,8 @@ unsafe fn record_at(kind: u32, a: i32, b: i32, c: u32, tick: u32, elapsed: u32) 
     write(
         EVENTS.add(COUNT),
         Event {
-            // Hooks and queued raw input can be delivered out of order. Do
-            // not manufacture a negative delay in the serialized timeline.
-            t: if COUNT == 0 {
-                elapsed
-            } else {
-                elapsed.max(event(COUNT - 1).t)
-            },
+            // Keep the original time until the stop tail has been drained.
+            t: elapsed,
             kind,
             a,
             b,
@@ -84,11 +118,31 @@ unsafe fn record_at(kind: u32, a: i32, b: i32, c: u32, tick: u32, elapsed: u32) 
     COUNT += 1;
 }
 pub(super) unsafe extern "system" fn key_hook(code: i32, _w: W, l: L) -> L {
-    if code == 0 && MODE == 1 {
+    if code == 0 {
         let k = &*(l as *const KeyboardHook);
-        if k.flags & 0x10 == 0 && GetForegroundWindow() != MAIN {
+        let up = k.flags & 0x80 != 0;
+        if k.flags & 0x10 != 0 {
+            return CallNextHookEx(0, code, _w, l);
+        }
+        if START_KEY_HELD != 0 && k.vk == START_KEY_HELD {
+            if up {
+                START_KEY_HELD = 0;
+            }
+            return CallNextHookEx(0, code, _w, l);
+        }
+        // The native hook precedes the posted WM_HOTKEY. Begin capture here
+        // so a subsequent sent keyboard callback cannot overtake the hotkey.
+        if MODE == 0 && !DIALOG && !up && record_binding_matches(k.vk) && capture_ready() {
+            if begin_capture(k.time) {
+                START_KEY_HELD = k.vk;
+                EARLY_START = true;
+                EARLY_START_TICK = k.time;
+                suppress_start_modifiers(BINDINGS[0] >> 8);
+                PostMessageW(MAIN, 0x8002, 0, 0);
+            }
+        } else if MODE == 1 && GetForegroundWindow() != MAIN {
             if let Some(t) = capture_time(k.time) {
-                if allow_capture_key(k.vk, k.flags & 0x80 != 0) {
+                if allow_capture_key(k.vk, up) {
                     record_at(1, k.vk as i32, k.scan as i32, k.flags & 0x81, k.time, t);
                 }
             }
@@ -129,6 +183,13 @@ pub(super) unsafe fn raw_sample(m: &RawMouse, point: Point, tick: u32, time: u32
         return;
     }
     RAW_LAST_TICK = tick;
+    // The toolbar often receives the stop click after the last external
+    // motion. Keep that external pixel separate from the UI-relative anchor.
+    if m.flags & 1 != 0 || m.dx != 0 || m.dy != 0 || (RAW_FINAL_VALID && m.buttons != 0) {
+        RAW_FINAL_POINT = point;
+        RAW_FINAL_VALID = true;
+        RAW_FINAL_TICK = tick;
+    }
     if m.flags & 1 != 0 {
         // Absolute-position devices (e.g. tablets) must not be interpreted
         // as signed relative deltas. MSG.pt is already a screen point.
@@ -198,48 +259,49 @@ pub(super) unsafe fn raw_message(handle: H, point: Point, message_tick: u32) {
     }
 }
 pub(super) unsafe fn start_record() {
-    if MODE != 0 {
+    start_record_at(GetTickCount());
+}
+
+pub(super) unsafe fn start_record_at(tick: u32) {
+    start_record_from(tick, false);
+}
+
+pub(super) unsafe fn start_record_from(tick: u32, from_ui: bool) {
+    if MODE != 0 || DIALOG {
         return;
     }
-    // Retry any previous raw-input removal failure before starting again.
-    release_hooks();
-    if RAW_REGISTERED {
-        status(w!("Raw input busy; restart app"));
-        return;
-    }
-    // Establish the timeline and initial cursor snapshot BEFORE enabling
-    // capture. WM_INPUT can be queued as soon as registration succeeds.
-    let start_tick = GetTickCount();
-    let started = now();
-    let mut point = Point { x: 0, y: 0 };
-    let point_valid = HYBRID && GetPhysicalCursorPos(&mut point) != 0;
-    // Raw input is asynchronous: start queuing it immediately, before the
-    // first-use allocation or the keyboard hook setup. Nothing is processed
-    // or written until registration, allocation and hook setup all succeed.
-    if HYBRID {
-        RAW_REGISTERED = register_raw(true);
-        if !RAW_REGISTERED {
-            status(w!("Recording input unavailable"));
-            return;
-        }
-    }
-    if EVENTS.is_null() {
-        EVENTS = allocate_events();
-        if EVENTS.is_null() {
-            release_hooks();
-            status(w!("Insufficient memory"));
-            return;
-        }
-    }
-    KEY_HOOK = SetWindowsHookExW(13, Some(key_hook), INST, 0);
-    if !HYBRID {
-        MOUSE_HOOK = SetWindowsHookExW(14, Some(mouse_hook), INST, 0);
-    }
-    if KEY_HOOK == 0 || (HYBRID && !RAW_REGISTERED) || (!HYBRID && MOUSE_HOOK == 0) {
-        release_hooks();
+    if !prepare_capture() {
         status(w!("Recording input unavailable"));
         return;
     }
+    if begin_capture(tick) {
+        if from_ui {
+            // A keyboard-operated native Record button may activate on Enter
+            // down. Ignore that release even after focus returns to target.
+            for key in [0x0d, 0x20] {
+                if GetAsyncKeyState(key) < 0 {
+                    START_KEY_HELD = key as u32;
+                    break;
+                }
+            }
+        }
+        // Clicking the toolbar transiently takes focus. Return to the prior
+        // target just as playback does, so typing can begin immediately.
+        if from_ui && GetForegroundWindow() == MAIN && PREV != 0 && IsWindow(PREV) != 0 {
+            SetForegroundWindow(PREV);
+        }
+        show_record_started();
+    }
+}
+
+unsafe fn begin_capture(start_tick: u32) -> bool {
+    if MODE != 0 || !capture_ready() {
+        return false;
+    }
+    let age = GetTickCount().wrapping_sub(start_tick);
+    let started = now().saturating_sub(if age <= MAX_MS { age as u64 } else { 0 });
+    let mut point = Point { x: 0, y: 0 };
+    let point_valid = HYBRID && GetPhysicalCursorPos(&mut point) != 0;
     COUNT = 0;
     LIMIT_POSTED = false;
     STOPPING = false;
@@ -253,10 +315,36 @@ pub(super) unsafe fn start_record() {
     RAW_ANCHORED = false;
     RAW_LAST_MOVE = 0;
     RAW_LAST_TICK = start_tick;
+    RAW_FINAL_VALID = false;
     reset_capture_keys();
     MODE = 1;
-    refresh();
     LAST_SECOND = 0;
+    true
+}
+
+pub(super) unsafe fn consume_early_start(tick: u32) -> bool {
+    if !EARLY_START {
+        return false;
+    }
+    let age = tick.wrapping_sub(EARLY_START_TICK);
+    // Match the original event, not an arbitrary later Record press. The
+    // message may arrive after Stop but must never restart the recorder.
+    if age <= 32 {
+        EARLY_START = false;
+        true
+    } else {
+        if age < 0x8000_0000 {
+            EARLY_START = false;
+        }
+        false
+    }
+}
+
+pub(super) unsafe fn show_record_started() {
+    if MODE != 1 {
+        return;
+    }
+    refresh();
     recording_status(0);
 }
 pub(super) unsafe fn end_record() {
@@ -275,6 +363,63 @@ pub(super) unsafe fn end_record_at(tick: u32) {
     CAPTURE_STOP_TICK = tick;
     STOP_DURATION = elapsed_at(tick);
     STOPPING = true;
+}
+
+// Stable merge by source tick, not callback arrival. Equal-tick packets have
+// no finer shared Windows timestamp; retain their original delivery order.
+// Allocate scratch only for a recording that actually contains inversions.
+unsafe fn order_capture() -> bool {
+    let ticks = capture_ticks();
+    let offset = |tick: u32| tick.wrapping_sub(CAPTURE_START_TICK);
+    if !(1..COUNT).any(|i| offset(read(ticks.add(i - 1))) > offset(read(ticks.add(i)))) {
+        return true;
+    }
+    let scratch = VirtualAlloc(
+        null_mut(),
+        COUNT * (size_of::<Event>() + size_of::<u32>()),
+        0x3000,
+        4,
+    )
+    .cast::<Event>();
+    if scratch.is_null() {
+        return false;
+    }
+    let scratch_ticks = scratch.add(COUNT).cast::<u32>();
+    let (mut src, mut st, mut dst, mut dt) = (EVENTS, ticks, scratch, scratch_ticks);
+    let mut width = 1;
+    while width < COUNT {
+        let mut base = 0;
+        while base < COUNT {
+            let mid = (base + width).min(COUNT);
+            let end = (mid + width).min(COUNT);
+            let (mut a, mut b) = (base, mid);
+            for out in base..end {
+                let i = if a < mid
+                    && (b == end || offset(read(st.add(a))) <= offset(read(st.add(b))))
+                {
+                    let i = a;
+                    a += 1;
+                    i
+                } else {
+                    let i = b;
+                    b += 1;
+                    i
+                };
+                write(dst.add(out), read(src.add(i)));
+                write(dt.add(out), read(st.add(i)));
+            }
+            base = end;
+        }
+        core::mem::swap(&mut src, &mut dst);
+        core::mem::swap(&mut st, &mut dt);
+        width *= 2;
+    }
+    if src != EVENTS {
+        core::ptr::copy_nonoverlapping(src, EVENTS, COUNT);
+        core::ptr::copy_nonoverlapping(st, ticks, COUNT);
+    }
+    VirtualFree(scratch.cast(), 0, 0x8000);
+    true
 }
 pub(super) unsafe fn complete_recording() {
     if MODE != 1 || !STOPPING {
@@ -296,6 +441,9 @@ pub(super) unsafe fn complete_recording() {
     if !within_stop(RAW_LAST_TICK) {
         RAW_POINT_VALID = false;
         RAW_ANCHORED = false;
+    }
+    if RAW_FINAL_VALID && !within_stop(RAW_FINAL_TICK) {
+        RAW_FINAL_VALID = false;
     }
     // WM_HOTKEY jumps ahead of WM_INPUT in the thread queue. Drain the
     // already-posted mouse packets up through the stop boundary, not beyond.
@@ -328,14 +476,22 @@ pub(super) unsafe fn complete_recording() {
     if MODE != 1 {
         return;
     }
-    DURATION = STOP_DURATION.max(if COUNT == 0 { 0 } else { event(COUNT - 1).t });
+    let ordered = order_capture();
+    DURATION = STOP_DURATION;
+    let mut last = 0;
+    for i in 0..COUNT {
+        let mut e = event(i);
+        e.t = e.t.min(DURATION).max(last);
+        last = e.t;
+        write(EVENTS.add(i), e);
+    }
     // Correct any accumulated pointer acceleration drift at the end of the
     // captured path. A cursor-locked target already at this pixel is not warped.
-    if MACRO_HYBRID && RAW_POINT_VALID && RAW_ANCHORED && COUNT < MAX && DURATION < MAX_MS {
+    if MACRO_HYBRID && RAW_FINAL_VALID && COUNT < MAX && DURATION < MAX_MS {
         record_at(
             POSITION_ANCHOR,
-            RAW_POINT.x,
-            RAW_POINT.y,
+            RAW_FINAL_POINT.x,
+            RAW_FINAL_POINT.y,
             0,
             CAPTURE_STOP_TICK,
             DURATION,
@@ -343,10 +499,14 @@ pub(super) unsafe fn complete_recording() {
     }
     MODE = 0;
     STOPPING = false;
-    release_hooks();
+    // Keep the sources armed for the next activation; idle callbacks discard
+    // input and never append or persist it. Shutdown removes both sources.
+    RAW_POINT_VALID = false;
+    RAW_ANCHORED = false;
+    RAW_FINAL_VALID = false;
     refresh();
-    if RAW_REGISTERED {
-        status(w!("Raw input could not unregister"));
+    if !ordered {
+        status(w!("Input order could not be corrected"));
     } else if budget == 0 {
         status(w!("Input tail limit reached"));
     } else if LIMIT_POSTED || COUNT >= MAX || DURATION >= MAX_MS {

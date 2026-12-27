@@ -22,6 +22,7 @@ Get-FileHash .\MacroTask.exe -Algorithm SHA256
 | Speed | 0.5×, 1×, 2× or 4× |
 | Repeat | Unlimited (default), 1, 2, 5 or 10 runs |
 | Settings | Configure shortcuts, always-on-top, and open/save recordings |
+| Clicker (current source) | Open the independent Auto Clicker panel |
 
 Playback starts after a brief launch delay. Repeats have a 250 ms gap. The active Record or Play button becomes Stop.
 
@@ -31,10 +32,18 @@ Use the gear button to change the global shortcuts. Record and Play must have di
 
 Recordings are not automatically saved. Use Settings to save or open a `.loop` file. Existing supported legacy recordings can still be opened.
 
+## Auto Clicker (current source build)
+
+Open **Clicker** on the main toolbar. Choose an interval from 10 ms to one hour (milliseconds or whole seconds), left/right/middle button, single/double action, and a count (0 = continuous). Current-cursor mode follows the pointer; fixed mode locks to the first eligible click position. A double action counts as one action with two clicks.
+
+Choose a distinct start/stop shortcut (default F6), then Save settings or Start. There is a half-second preparation delay. Move over a harmless target before starting. The clicker pauses over MacroTask's own windows, rejects unavailable shortcuts or invalid settings, and stops on input failure. Stop with the shortcut, the configured macro Stop key, the Stop button, Escape while the panel is focused, or by closing the panel. Recording and playback are unavailable while the clicker is open.
+
+Only ordinary preferences are saved to `MacroTask.clicker.settings` beside the executable. Opening the panel or launching MacroTask never starts clicking. The published v0.1.1 download does not include the current-source Clicker.
+
 ## Accuracy and privacy
 
-MacroTask combines raw mouse movement and absolute cursor anchors, preserving recorded timing from start to stop. For best results, record using the shortcut while focused on the target window. Keep the display arrangement, pointer settings, application layout and camera sensitivity unchanged.
+MacroTask combines raw mouse movement and absolute cursor anchors, preserving recorded timing from start to stop. When queued mouse input arrives after a later keyboard event, it is ordered by Windows source timestamps before saving; events within the same Windows tick retain delivery order. Playback preserves the initial and final pauses in current `.loop` files, subject to OS scheduling and input restrictions. For best results, record using the shortcut while focused on the target window. Keep the display arrangement, pointer settings, application layout and camera sensitivity unchanged.
 
 Playback is not guaranteed to work identically in cursor-locked, elevated or protected applications. Multi-monitor/high-DPI behavior and physical stop latency have not been fully validated. Test in a harmless target window first.
 
-Recording requires explicit activation. MacroTask does not upload input, and recordings remain in memory until saved. Saved macros are unencrypted and can contain sensitive keystrokes, so never record passwords or share private recordings. Use automation only where permitted by the target application.
+Recording requires explicit activation. Native input listeners are prepared while MacroTask is open, but ordinary idle events are discarded without building a recording. MacroTask does not upload input, and recordings remain in memory until saved. Saved macros are unencrypted and can contain sensitive keystrokes, so never record passwords or share private recordings. Use automation only where permitted by the target application.

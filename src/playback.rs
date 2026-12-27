@@ -34,7 +34,7 @@ unsafe fn send_mouse_motion(flags: u32, data: u32, dx: i32, dy: i32) -> bool {
     };
     SendInput(1, &input, size_of::<Input>() as i32) == 1
 }
-unsafe fn position_exact(x: i32, y: i32) -> bool {
+pub(super) unsafe fn position_exact(x: i32, y: i32) -> bool {
     let mut actual = Point { x: 0, y: 0 };
     if GetPhysicalCursorPos(&mut actual) != 0 && actual.x == x && actual.y == y {
         return true; // Do not warp a locked cursor already at its anchor.
@@ -185,6 +185,11 @@ pub(super) unsafe fn dispatch_event(e: Event) -> bool {
     BUTTONS = (BUTTONS | down) & !up;
     true
 }
+// Round up rather than delivering an event before its scaled deadline.
+pub(super) fn scaled_time(ms: u32, speed: u32) -> u64 {
+    (ms as u64 * 100 + speed as u64 - 1) / speed as u64
+}
+
 pub(super) unsafe fn playback_tick() -> u32 {
     if MODE == 1 {
         if STOPPING {
@@ -220,7 +225,7 @@ pub(super) unsafe fn playback_tick() -> u32 {
     let mut budget = 16;
     while INDEX < COUNT && budget > 0 {
         let e = event(INDEX);
-        let due = START + (e.t as u64 * 100) / (SPEED as u64);
+        let due = START + scaled_time(e.t, SPEED);
         let n = now();
         if n < due {
             return (due - n).min(1000) as u32;
@@ -237,7 +242,7 @@ pub(super) unsafe fn playback_tick() -> u32 {
         // for keyboard-only macros and Desktop mode. Keep held input active
         // until the actual recording endpoint or an emergency stop.
         if HAS_DURATION {
-            let due = START + (DURATION as u64 * 100) / (SPEED as u64);
+            let due = START + scaled_time(DURATION, SPEED);
             let n = now();
             if n < due {
                 return (due - n).min(1000) as u32;

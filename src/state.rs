@@ -32,7 +32,7 @@ pub(super) unsafe fn capture_ticks() -> *mut u32 {
 }
 pub(super) static mut PATH: [u16; 1024] = [0; 1024];
 pub(super) static mut COUNT: usize = 0;
-pub(super) static mut MODE: u8 = 0; // 0 idle, 1 recording, 2 playback
+pub(super) static mut MODE: u8 = 0; // 0 idle, 1 recording, 2 playback, 3 auto clicker
 pub(super) static mut MAIN: H = 0;
 pub(super) static mut INST: H = 0;
 pub(super) static mut PREV: H = 0;
@@ -54,6 +54,7 @@ pub(super) static mut PLAY: H = 0;
 pub(super) static mut SPEED_BTN: H = 0;
 pub(super) static mut LOOP_BTN: H = 0;
 pub(super) static mut SETTINGS_BTN: H = 0;
+pub(super) static mut CLICKER_BTN: H = 0;
 pub(super) static mut SETTINGS: H = 0;
 pub(super) static mut STATUS: H = 0;
 pub(super) static mut FREQ: i64 = 1;

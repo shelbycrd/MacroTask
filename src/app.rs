@@ -34,7 +34,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
         right: MAIN_WIDTH,
         bottom: MAIN_HEIGHT,
     };
-    if AdjustWindowRectEx(&mut bounds, 0x00ca0000, 0, 8) == 0 {
+    if !adjust_bounds(&mut bounds, 0x00ca0000, 8, GetDpiForSystem()) {
         ExitProcess(3);
     }
     load_settings();
@@ -55,9 +55,26 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
     if MAIN == 0 {
         ExitProcess(3);
     }
+    if window_dpi(MAIN) != GetDpiForSystem() {
+        let mut r = Rect {
+            left: 0,
+            top: 0,
+            right: MAIN_WIDTH,
+            bottom: MAIN_HEIGHT,
+        };
+        if adjust_bounds(
+            &mut r,
+            0x00ca0000,
+            if PINNED { 8 } else { 0 },
+            window_dpi(MAIN),
+        ) {
+            SetWindowPos(MAIN, 0, 0, 0, r.right - r.left, r.bottom - r.top, 0x16);
+        }
+    }
     style_window(MAIN);
     init_controls();
     register_shortcuts(BINDINGS);
+    prepare_capture();
     refresh();
     ShowWindow(MAIN, 5);
     UpdateWindow(MAIN);
@@ -70,31 +87,49 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
             if msg.message == 0x12 {
                 ExitProcess(0);
             }
-            if msg.message == 0x312
-                && msg.hwnd == MAIN
-                && MODE == 1
-                && !DIALOG
-                && matches!(hotkey_action(BINDINGS, MODE as u32, msg.w), 101 | 103)
-                && valid_hotkey_message(msg.w, msg.l)
-            {
-                end_record_at(msg.time);
-                complete_recording();
+            if msg.message == 0x312 && msg.hwnd == MAIN {
+                hotkey_message(msg.w, msg.l, msg.time);
+                if STOPPING {
+                    complete_recording();
+                }
                 continue;
             }
             if SETTINGS != 0 && msg.message == 0x100 && msg.w == 0x1b {
                 close_settings();
                 continue;
             }
+            if CLICKER != 0 && msg.message == 0x100 && msg.w == 0x1b {
+                clicker_escape();
+                continue;
+            }
             if msg.message == 0x100
                 && msg.w == 9
-                && IsDialogMessageW(if SETTINGS != 0 { SETTINGS } else { MAIN }, &mut msg) != 0
+                && IsDialogMessageW(
+                    if CLICKER != 0 {
+                        CLICKER
+                    } else if SETTINGS != 0 {
+                        SETTINGS
+                    } else {
+                        MAIN
+                    },
+                    &mut msg,
+                ) != 0
             {
                 continue;
             }
             // MSG.pt is the cursor snapshot when this packet was posted, not
             // the potentially newer cursor position when we handle it.
             if msg.message == 0xff && msg.hwnd == MAIN {
-                raw_message(msg.l, msg.pt, msg.time);
+                if MODE == 1 {
+                    raw_message(msg.l, msg.pt, msg.time);
+                }
+                // DefWindowProc still performs required raw-input cleanup;
+                // idle input does not need translation or window dispatch.
+                DefWindowProcW(msg.hwnd, msg.message, msg.w, msg.l);
+                if STOPPING {
+                    complete_recording();
+                }
+                continue;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -102,7 +137,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
                 complete_recording();
             }
         }
-        let wait = playback_tick();
+        let wait = playback_tick().min(clicker_tick());
         MsgWaitForMultipleObjectsEx(0, null(), wait, 0x04ff, 4);
     }
 }
