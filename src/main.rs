@@ -33,6 +33,8 @@ macro_rules! w {
 mod app;
 #[cfg(test)]
 mod checks;
+mod editor;
+use editor::*;
 mod clicker;
 mod macro_file;
 mod playback;

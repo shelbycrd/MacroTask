@@ -1,4 +1,5 @@
 use super::*;
+static mut EDIT_BTN: H = 0;
 
 pub(super) unsafe fn status(s: *const u16) {
     SetWindowTextW(STATUS, s);
@@ -6,6 +7,7 @@ pub(super) unsafe fn status(s: *const u16) {
 
 pub(super) unsafe fn refresh() {
     let idle = MODE == 0;
+    EnableWindow(EDIT_BTN, (idle && COUNT > 0) as i32);
     EnableWindow(REC, (MODE <= 1) as i32);
     EnableWindow(
         PLAY,
@@ -188,13 +190,15 @@ pub(super) unsafe fn command(id: u32) {
             InvalidateRect(LOOP_BTN, null(), 0);
         }
         108 if MODE == 0 => open_settings(),
+        111 if MODE == 0 => open_editor(),
+
         110 if MODE == 0 => open_clicker(),
         _ => {}
     }
 }
 
 pub(super) unsafe fn hotkey_message(id: W, data: L, tick: u32) {
-    if TRAY_HIDDEN {
+    if TRAY_HIDDEN || EDITOR != 0 {
         return;
     }
     if clicker_emergency(id, data) {
@@ -326,7 +330,18 @@ pub(super) unsafe fn init_controls() {
     SPEED_BTN = button(w!("1x"), 106, 171, 52);
     LOOP_BTN = button(INFINITY.as_ptr(), 107, 229, 52);
     SETTINGS_BTN = button(w!("Settings"), 108, 287, 39);
-    STATUS = control_on(MAIN, w!("STATIC"), w!("Ready"), 109, 12, 57, 224, 34, 0);
+    STATUS = control_on(MAIN, w!("STATIC"), w!("Ready"), 109, 12, 57, 155, 35, 0);
+    EDIT_BTN = control_on(
+        MAIN,
+        w!("BUTTON"),
+        w!("Edit"),
+        111,
+        170,
+        56,
+        70,
+        25,
+        0x1000b,
+    );
     CLICKER_BTN = control_on(
         MAIN,
         w!("BUTTON"),
@@ -345,6 +360,7 @@ pub(super) unsafe fn init_controls() {
         || LOOP_BTN == 0
         || SETTINGS_BTN == 0
         || STATUS == 0
+        || EDIT_BTN == 0
         || CLICKER_BTN == 0
     {
         ExitProcess(4);

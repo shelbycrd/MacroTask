@@ -106,6 +106,10 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
                 }
                 continue;
             }
+            if EDITOR != 0 && msg.message == 0x100 && msg.w == 0x1b {
+                close_editor();
+                continue;
+            }
             if SETTINGS != 0 && msg.message == 0x100 && msg.w == 0x1b {
                 close_settings();
                 continue;
@@ -117,7 +121,9 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
             if msg.message == 0x100
                 && msg.w == 9
                 && IsDialogMessageW(
-                    if CLICKER != 0 {
+                    if EDITOR != 0 {
+                        EDITOR
+                    } else if CLICKER != 0 {
                         CLICKER
                     } else if SETTINGS != 0 {
                         SETTINGS

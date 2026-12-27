@@ -226,7 +226,8 @@ pub(super) unsafe fn control_colors(dc: H, child: H, edit: bool) -> L {
 pub(super) unsafe fn draw_button(d: &DrawItem) {
     if !matches!(
         d.id,
-        101 | 102 | 106 | 107 | 108 | 110 | 201 | 202 | 203 | 204 | 302 | 303
+        101 | 102 | 106 | 107 | 108 | 110 | 111 | 402 | 403 | 405
+            ..=412 | 201 | 202 | 203 | 204 | 302 | 303
     ) {
         return;
     }
