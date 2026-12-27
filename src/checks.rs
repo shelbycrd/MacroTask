@@ -351,6 +351,7 @@ unsafe fn pause_regression() {
 fn record_store_replay_and_interrupt() {
     unsafe {
         pause_regression();
+        snapshot_regression();
         // Minimized/startup-to-tray state must reject even queued commands.
         TRAY_HIDDEN = true;
         command(101);

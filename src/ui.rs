@@ -30,6 +30,7 @@ pub(super) unsafe fn refresh() {
     }
     SetWindowTextW(REC, if MODE == 1 { w!("Stop") } else { w!("Record") });
     SetWindowTextW(PLAY, if MODE == 2 { w!("Stop") } else { w!("Play") });
+    InvalidateRect(EDIT_BTN, null(), 0);
     InvalidateRect(REC, null(), 0);
     InvalidateRect(PLAY, null(), 0);
 }

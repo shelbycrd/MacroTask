@@ -161,9 +161,31 @@ unsafe fn restore(s: Snapshot) {
     DURATION = s.duration;
     HAS_DURATION = s.has_duration;
 }
-unsafe fn remember() {
-    UNDO = store_snapshot(UNDO.ptr);
+// Viewing costs no recording-sized allocation. The first edit shares
+// its rollback copy with Undo. Later edits reuse one additional buffer.
+unsafe fn remember() -> bool {
+    if ORIGINAL.ptr.is_null() {
+        let ptr = VirtualAlloc(null_mut(), COUNT * size_of::<Event>(), 0x3000, 4).cast::<Event>();
+        if ptr.is_null() {
+            note(w!("Not enough memory to edit."));
+            return false;
+        }
+        ORIGINAL = store_snapshot(ptr);
+        UNDO = ORIGINAL;
+    } else {
+        let mut ptr = UNDO.ptr;
+        if ptr == ORIGINAL.ptr {
+            ptr = VirtualAlloc(null_mut(), ORIGINAL.count * size_of::<Event>(), 0x3000, 4)
+                .cast::<Event>();
+            if ptr.is_null() {
+                note(w!("Not enough memory to edit."));
+                return false;
+            }
+        }
+        UNDO = store_snapshot(ptr);
+    }
     UNDO_VALID = true;
+    true
 }
 unsafe fn total() -> u32 {
     duration_of(events(), HAS_DURATION, DURATION)
@@ -309,6 +331,8 @@ unsafe fn edit(id: u32) {
     let i = selected().unwrap_or(PAGE * PAGE_SIZE).min(COUNT - 1);
     let mut next = i;
     match id {
+        413 => next = 0,
+        414 => next = COUNT - 1,
         402 | 403 => {
             if id == 402 && PAGE > 0 {
                 next = (PAGE - 1) * PAGE_SIZE;
@@ -325,12 +349,17 @@ unsafe fn edit(id: u32) {
                 return;
             };
             let mut duration = total();
+            if delay == gap(events(), i) {
+                return;
+            }
             let end = duration as i64 + delay as i64 - gap(events(), i) as i64;
             if !(0..=MAX_MS as i64).contains(&end) {
                 note(w!("Result exceeds 24 hours."));
                 return;
             }
-            remember();
+            if !remember() {
+                return;
+            }
             if change_delay(events(), &mut duration, i, delay) {
                 DURATION = duration;
                 HAS_DURATION = true;
@@ -342,7 +371,9 @@ unsafe fn edit(id: u32) {
                 note(w!("Protected anchor, ambiguous pair, or last action."));
                 return;
             };
-            remember();
+            if !remember() {
+                return;
+            }
             DURATION = total();
             HAS_DURATION = true;
             // Remove the later match first, preserving timestamps of survivors.
@@ -359,7 +390,9 @@ unsafe fn edit(id: u32) {
                 return;
             }
             let mut duration = total();
-            remember();
+            if !remember() {
+                return;
+            }
             trim(events(), &mut duration, id == 407);
             DURATION = duration;
             HAS_DURATION = true;
@@ -375,7 +408,12 @@ unsafe fn edit(id: u32) {
             note(w!("Last edit undone."));
         }
         410 => {
-            remember();
+            if ORIGINAL.ptr.is_null() {
+                return;
+            }
+            if !remember() {
+                return;
+            }
             restore(ORIGINAL);
             next = 0;
             note(w!("Original recording restored."));
@@ -398,22 +436,8 @@ pub(super) unsafe fn open_editor() {
     if MODE != 0 || DIALOG || COUNT == 0 || EDITOR != 0 {
         return;
     }
-    let bytes = COUNT * size_of::<Event>();
-    let orig = VirtualAlloc(null_mut(), bytes, 0x3000, 4).cast::<Event>();
-    let undo = VirtualAlloc(null_mut(), bytes, 0x3000, 4).cast::<Event>();
-    if orig.is_null() || undo.is_null() {
-        if !orig.is_null() {
-            VirtualFree(orig.cast(), 0, 0x8000);
-        }
-        if !undo.is_null() {
-            VirtualFree(undo.cast(), 0, 0x8000);
-        }
-        status(w!("Editor memory unavailable"));
-        return;
-    }
-    ORIGINAL = store_snapshot(orig);
-    UNDO = Snapshot { ptr: undo, ..EMPTY };
-    UNDO_VALID = false;
+    // Block the early Record hook before window creation can pump messages.
+    DIALOG = true;
     APPLIED = false;
     if !REGISTERED {
         let c = WndClass {
@@ -434,11 +458,10 @@ pub(super) unsafe fn open_editor() {
         EDITOR = owned_panel(w!("MacroTaskEditor"), w!("Macro editor"), 468, 396);
     }
     if EDITOR == 0 {
-        free_snapshots();
+        DIALOG = false;
         status(w!("Could not open editor"));
         return;
     }
-    DIALOG = true;
     unregister_shortcuts();
     EnableWindow(MAIN, 0);
     let label = |s, x, y, width| control_on(EDITOR, w!("STATIC"), s, 0, x, y, width, 24, 0x200);
@@ -456,8 +479,10 @@ pub(super) unsafe fn open_editor() {
         176,
         0xa10001 | 0x100,
     );
-    let prev = button(w!("Previous"), 402, 12, 222, 92);
-    let next = button(w!("Next"), 403, 112, 222, 92);
+    let first = button(w!("|<"), 413, 12, 222, 36);
+    let prev = button(w!("Prev"), 402, 52, 222, 54);
+    let next = button(w!("Next"), 403, 110, 222, 54);
+    let last = button(w!(">|"), 414, 168, 222, 36);
     label(w!("Delay before (ms)"), 212, 225, 158);
     DELAY = control_on(
         EDITOR,
@@ -491,8 +516,8 @@ pub(super) unsafe fn open_editor() {
         0,
     );
     if [
-        SUMMARY, LIST, DELAY, NOTE, prev, next, set, del, trim_start, trim_end, undo_btn, revert,
-        apply, cancel,
+        SUMMARY, LIST, DELAY, NOTE, first, last, prev, next, set, del, trim_start, trim_end,
+        undo_btn, revert, apply, cancel,
     ]
     .contains(&0)
     {
@@ -505,10 +530,11 @@ pub(super) unsafe fn open_editor() {
     SetFocus(LIST);
 }
 unsafe fn free_snapshots() {
-    for p in [ORIGINAL.ptr, UNDO.ptr] {
-        if !p.is_null() {
-            VirtualFree(p.cast(), 0, 0x8000);
-        }
+    if UNDO.ptr != ORIGINAL.ptr && !UNDO.ptr.is_null() {
+        VirtualFree(UNDO.ptr.cast(), 0, 0x8000);
+    }
+    if !ORIGINAL.ptr.is_null() {
+        VirtualFree(ORIGINAL.ptr.cast(), 0, 0x8000);
     }
     ORIGINAL = EMPTY;
     UNDO = EMPTY;
@@ -535,7 +561,7 @@ unsafe extern "system" fn editor_wnd(h: H, m: u32, wparam: W, l: L) -> L {
             let id = (wparam & 0xffff) as u32;
             if id == 401 && wparam >> 16 == 1 {
                 selection();
-            } else if wparam >> 16 == 0 && (402..=412).contains(&id) {
+            } else if wparam >> 16 == 0 && (402..=414).contains(&id) {
                 edit(id);
             }
             0
@@ -546,7 +572,7 @@ unsafe extern "system" fn editor_wnd(h: H, m: u32, wparam: W, l: L) -> L {
         }
         2 => {
             if EDITOR == h {
-                if !APPLIED {
+                if !APPLIED && !ORIGINAL.ptr.is_null() {
                     restore(ORIGINAL);
                 }
                 free_snapshots();
@@ -619,4 +645,36 @@ fn editor_timeline_and_pair_rules() {
     assert_eq!(parse_ms(&[49, 50, 51]), Some(123));
     assert_eq!(parse_ms(&[45, 49]), None);
     assert_eq!(parse_ms(&[]), None);
+}
+
+// Called from the serialized state regression only.
+#[cfg(test)]
+pub(super) unsafe fn snapshot_regression() {
+    let saved = (EVENTS, COUNT, DURATION, HAS_DURATION);
+    let mut data = [Event {
+        t: 10,
+        kind: 0x200,
+        a: 1,
+        b: 2,
+        c: 0,
+    }; 3];
+    EVENTS = data.as_mut_ptr();
+    COUNT = 3;
+    DURATION = 10;
+    HAS_DURATION = false;
+    assert!(remember() && UNDO.ptr == ORIGINAL.ptr);
+    COUNT = 2;
+    DURATION = 15;
+    HAS_DURATION = true;
+    assert!(remember() && UNDO.ptr != ORIGINAL.ptr);
+    COUNT = 1;
+    DURATION = 20;
+    restore(UNDO);
+    assert!(COUNT == 2 && DURATION == 15 && HAS_DURATION);
+    restore(ORIGINAL);
+    assert!(COUNT == 3 && DURATION == 10 && !HAS_DURATION);
+    assert!(remember());
+    free_snapshots();
+    assert!(ORIGINAL.ptr.is_null() && UNDO.ptr.is_null() && !UNDO_VALID);
+    (EVENTS, COUNT, DURATION, HAS_DURATION) = saved;
 }
