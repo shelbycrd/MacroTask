@@ -3,6 +3,7 @@ pub(super) static mut PAUSED: bool = false;
 pub(super) static mut PAUSE_REQUEST: bool = false;
 static mut PAUSED_AT: u64 = 0;
 static mut NEXT_PROGRESS: u64 = 0;
+static mut SHOWN: usize = 0;
 
 // Suspend only between gestures. Never strand a held input or synthesize
 // a second press when resuming. Emergency Stop remains active in mode 2.
@@ -173,10 +174,10 @@ pub(super) unsafe fn start_play() {
     }
     // Never start injecting keys into MacroTask itself.
     INDEX = 0;
-    FINAL_DELAY = false;
     REMAINING = REPEAT;
     MODE = 2;
     START = now() + 350;
+    SHOWN = 0;
     NEXT_PROGRESS = START;
     TIMER = timeBeginPeriod(1) == 0;
     refresh();
@@ -251,6 +252,17 @@ pub(super) fn scaled_time(ms: u32, speed: u32) -> u64 {
     (ms as u64 * 100 + speed as u64 - 1) / speed as u64
 }
 
+// MsgWaitForMultipleObjectsEx also wakes on UI and hotkeys. A full
+// scaled day at the slowest speed fits u32, so long gaps need no polling.
+unsafe fn wait_until(due: u64, n: u64) -> u32 {
+    if INDEX != SHOWN && (n >= NEXT_PROGRESS || due - n >= 200 || INDEX == COUNT) {
+        SHOWN = INDEX;
+        playing_status();
+        NEXT_PROGRESS = n + 200;
+        return due.saturating_sub(now()) as u32;
+    }
+    (due - n) as u32
+}
 pub(super) unsafe fn playback_tick() -> u32 {
     if MODE == 1 {
         if STOPPING {
@@ -278,14 +290,6 @@ pub(super) unsafe fn playback_tick() -> u32 {
     if n < START {
         return (START - n).min(1000) as u32;
     }
-    if FINAL_DELAY {
-        FINAL_DELAY = false;
-        INDEX = 0;
-    }
-    if n >= NEXT_PROGRESS {
-        playing_status();
-        NEXT_PROGRESS = n + 200;
-    }
     // Bound work per cycle so UI and emergency hotkeys remain responsive.
     let mut budget = 16;
     while INDEX < COUNT && budget > 0 {
@@ -293,7 +297,7 @@ pub(super) unsafe fn playback_tick() -> u32 {
         let due = START + scaled_time(e.t, SPEED);
         let n = now();
         if n < due {
-            return (due - n).min(1000) as u32;
+            return wait_until(due, n);
         }
         if !dispatch_event(e) {
             finish_play(w!("Target missed / input blocked"));
@@ -310,14 +314,10 @@ pub(super) unsafe fn playback_tick() -> u32 {
         // for keyboard-only macros and Desktop mode. Keep held input active
         // until the actual recording endpoint or an emergency stop.
         if HAS_DURATION {
-            if NEXT_PROGRESS != u64::MAX {
-                playing_status();
-                NEXT_PROGRESS = u64::MAX;
-            }
             let due = START + scaled_time(DURATION, SPEED);
             let n = now();
             if n < due {
-                return (due - n).min(1000) as u32;
+                return wait_until(due, n);
             }
         }
         if REPEAT != 0 && REMAINING <= 1 {
@@ -332,16 +332,21 @@ pub(super) unsafe fn playback_tick() -> u32 {
             if REPEAT != 0 {
                 REMAINING -= 1;
             }
-            FINAL_DELAY = true;
             INDEX = 0;
             playing_status();
             START = now() + 250;
+            SHOWN = 0;
             NEXT_PROGRESS = START;
             if pause_if_safe() {
                 return u32::MAX;
             }
             return 250;
         }
+    }
+    if now() >= NEXT_PROGRESS {
+        SHOWN = INDEX;
+        playing_status();
+        NEXT_PROGRESS = now() + 200;
     }
     0
 }

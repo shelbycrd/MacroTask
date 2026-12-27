@@ -678,3 +678,26 @@ pub(super) unsafe fn snapshot_regression() {
     assert!(ORIGINAL.ptr.is_null() && UNDO.ptr.is_null() && !UNDO_VALID);
     (EVENTS, COUNT, DURATION, HAS_DURATION) = saved;
 }
+
+#[test]
+fn maximum_timeline() {
+    let mut seq = vec![
+        Event {
+            kind: RELATIVE_MOVE,
+            a: i32::MIN,
+            b: i32::MAX,
+            c: 0,
+            t: 1
+        };
+        MAX
+    ];
+    let mut end = 1;
+    assert!(change_delay(&mut seq, &mut end, 0, MAX_MS));
+    assert_eq!(seq[MAX - 1].t, MAX_MS);
+    assert!(!change_delay(&mut seq, &mut end, MAX - 1, 1));
+    assert_eq!(end, MAX_MS);
+    let row = Text::row(seq[MAX - 1], MAX - 1, MAX_MS);
+    assert!(row.len < row.buf.len() && row.buf[row.len] == 0);
+    trim(&mut seq, &mut end, true);
+    assert!(seq.iter().all(|e| e.t == 0) && end == 0);
+}

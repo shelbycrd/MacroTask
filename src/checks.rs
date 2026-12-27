@@ -333,6 +333,27 @@ unsafe fn pause_regression() {
     toggle_pause();
     finish_play(null());
     assert!(!PAUSED && !PAUSE_REQUEST && !TIMER && MODE == 0);
+    write(
+        EVENTS,
+        Event {
+            t: MAX_MS,
+            kind: 0x200,
+            a: 0,
+            b: 0,
+            c: 0,
+        },
+    );
+    COUNT = 1;
+    DURATION = MAX_MS;
+    SPEED = 50;
+    start_play();
+    CLOCK = START;
+    assert_eq!(playback_tick(), MAX_MS * 2);
+    toggle_pause();
+    CLOCK += 3500;
+    toggle_pause();
+    assert_eq!(playback_tick(), MAX_MS * 2);
+    finish_play(null());
     (
         EVENTS,
         COUNT,

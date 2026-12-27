@@ -69,7 +69,6 @@ pub(super) static mut LIMIT_POSTED: bool = false;
 pub(super) static mut TIMER: bool = false;
 pub(super) static mut KEYS: [u32; 256] = [0; 256];
 pub(super) static mut BUTTONS: u32 = 0;
-pub(super) static mut FINAL_DELAY: bool = false;
 pub(super) static mut HOTKEYS: bool = false;
 pub(super) static mut STOP_HOTKEY: bool = false;
 
