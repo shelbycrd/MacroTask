@@ -51,9 +51,11 @@ pub(super) unsafe fn file_dialog(save: bool) {
         }
         return;
     }
-    transfer(f.file, save);
+    if transfer(f.file, save) {
+        remember_path();
+    }
 }
-pub(super) unsafe fn transfer(path: *const u16, save: bool) {
+pub(super) unsafe fn transfer(path: *const u16, save: bool) -> bool {
     let h = CreateFileW(
         path,
         if save { 0x40000000 } else { 0x80000000 },
@@ -65,7 +67,7 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     );
     if h == -1 {
         status(w!("Cannot open file"));
-        return;
+        return false;
     }
     if save {
         let header = [
@@ -88,7 +90,7 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
         } else {
             w!("Save failed")
         });
-        return;
+        return ok;
     }
     let mut header = [0u32; 2];
     let mut ok = read_exact(h, header.as_mut_ptr().cast(), 8);
@@ -107,7 +109,7 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     if ok && staging.is_null() {
         CloseHandle(h);
         status(w!("Insufficient memory"));
-        return;
+        return false;
     }
     if ok {
         ok = read_exact(h, staging.cast(), (count * 20) as u32);
@@ -139,7 +141,7 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
             VirtualFree(staging.cast(), 0, 0x8000);
         }
         status(w!("Invalid or unsupported macro"));
-        return;
+        return false;
     }
     if !EVENTS.is_null() {
         VirtualFree(EVENTS.cast(), 0, 0x8000);
@@ -155,4 +157,63 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) {
     } else {
         ready();
     }
+    true
+}
+
+// Three session-only paths. Only a successful explicit Open/Save/Reopen
+// updates the list. No disk history or filesystem probes on startup.
+type PathBuf16 = [u16; 1024];
+static mut RECENT: [PathBuf16; 3] = [[0; 1024]; 3];
+fn promote(paths: &mut [PathBuf16; 3], path: &PathBuf16) {
+    let len = path.iter().position(|&u| u == 0).unwrap_or(0);
+    if len == 0 {
+        return;
+    }
+    let i = paths
+        .iter()
+        .position(|p| p[..=len] == path[..=len])
+        .unwrap_or(2);
+    paths.copy_within(0..i, 1);
+    paths[0][..=len].copy_from_slice(&path[..=len]);
+}
+unsafe fn remember_path() {
+    promote(&mut *addr_of_mut!(RECENT), &*addr_of_mut!(PATH));
+}
+pub(super) unsafe fn fill_recent(combo: H) {
+    SendMessageW(combo, 0x14b, 0, 0); // CB_RESETCONTENT
+    for i in 0..3 {
+        let path = addr_of_mut!(RECENT[i]).cast::<u16>();
+        if *path == 0 {
+            break;
+        }
+        if SendMessageW(combo, 0x143, 0, path as L) < 0 {
+            break;
+        }
+    }
+    SendMessageW(combo, 0x14e, 0, 0);
+}
+pub(super) unsafe fn reopen_recent(combo: H) {
+    let index = SendMessageW(combo, 0x147, 0, 0) as usize;
+    if index >= 3 || MODE != 0 || RECENT[index][0] == 0 {
+        return;
+    }
+    let path = addr_of_mut!(RECENT[index]);
+    if transfer(path.cast(), false) {
+        core::ptr::copy_nonoverlapping(path, addr_of_mut!(PATH), 1);
+        remember_path();
+    }
+}
+#[test]
+fn session_history() {
+    let mut paths = [[0u16; 1024]; 3];
+    let mut path = [0u16; 1024];
+    for c in [65, 66, 67, 68, 66] {
+        path[0] = c;
+        path[3] = c + 1;
+        promote(&mut paths, &path);
+    }
+    assert_eq!(paths.map(|p| p[0]), [66, 68, 67]);
+    path[0] = 0;
+    promote(&mut paths, &path);
+    assert_eq!(paths[0][0], 66);
 }

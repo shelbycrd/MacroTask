@@ -140,6 +140,12 @@ unsafe fn note(text: *const u16, error: bool) {
     InvalidateRect(SETTINGS_NOTE, null(), 1);
 }
 
+static mut RECENT_LIST: H = 0;
+static mut REOPEN: H = 0;
+unsafe fn refresh_recent() {
+    fill_recent(RECENT_LIST);
+    EnableWindow(REOPEN, (SendMessageW(RECENT_LIST, 0x147, 0, 0) >= 0) as i32);
+}
 pub(super) unsafe fn open_settings() {
     if MODE != 0 || DIALOG || SETTINGS != 0 {
         return;
@@ -171,7 +177,7 @@ pub(super) unsafe fn open_settings() {
         }
         REGISTERED = true;
     }
-    SETTINGS = owned_panel(w!("MacroTaskSettings"), w!("MacroTask Settings"), 312, 364);
+    SETTINGS = owned_panel(w!("MacroTaskSettings"), w!("MacroTask Settings"), 312, 407);
     if SETTINGS == 0 {
         status(w!("Could not open Settings"));
         return;
@@ -241,14 +247,28 @@ pub(super) unsafe fn open_settings() {
     refresh_startup_checkbox();
     let open = button(w!("Open recording"), 201, 16, 275, 136);
     SAVE_RECORDING = button(w!("Save recording"), 202, 160, 275, 136);
-    let apply = button(w!("Save settings"), 203, 16, 318, 136);
-    let cancel = button(w!("Close"), 204, 160, 318, 136);
+    RECENT_LIST = control_on(
+        SETTINGS,
+        w!("COMBOBOX"),
+        w!(""),
+        209,
+        16,
+        322,
+        188,
+        130,
+        0x210003,
+    );
+    REOPEN = button(w!("Reopen"), 208, 210, 318, 86);
+    let apply = button(w!("Save settings"), 203, 16, 361, 136);
+    let cancel = button(w!("Close"), 204, 160, 361, 136);
     if FIELDS[0] == 0
         || FIELDS[1] == 0
         || FIELDS[2] == 0
         || SETTINGS_NOTE == 0
         || TOPMOST == 0
         || STARTUP_BOX == 0
+        || RECENT_LIST == 0
+        || REOPEN == 0
         || open == 0
         || SAVE_RECORDING == 0
         || apply == 0
@@ -259,6 +279,8 @@ pub(super) unsafe fn open_settings() {
         return;
     }
     EnableWindow(SAVE_RECORDING, (COUNT > 0) as i32);
+    SendMessageW(RECENT_LIST, 0x160, scale(520, window_dpi(SETTINGS)) as W, 0);
+    refresh_recent();
     // Suspend global hotkeys while editing, so the user's existing keys can
     // be entered into the native fields rather than activating the recorder.
     DIALOG = true;
@@ -391,9 +413,14 @@ unsafe extern "system" fn settings_wnd(h: H, m: u32, wparam: W, l: L) -> L {
         0x133 => control_colors(wparam as H, l, true),
         0x111 if wparam >> 16 == 0 => {
             match wparam & 0xffff {
-                201 | 202 => {
+                201 | 202 | 208 => {
                     status(w!(""));
-                    file_dialog(wparam & 0xffff == 202);
+                    if wparam & 0xffff == 208 {
+                        reopen_recent(RECENT_LIST);
+                    } else {
+                        file_dialog(wparam & 0xffff == 202);
+                    }
+                    refresh_recent();
                     let mut text = [0u16; 64];
                     GetWindowTextW(STATUS, text.as_mut_ptr(), 64);
                     if text[0] != 0 {

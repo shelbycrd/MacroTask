@@ -144,7 +144,7 @@ pub(super) unsafe fn dpi_changed(h: H, wparam: W, l: L) {
             };
             ScreenToClient(h, &mut p);
             let id = GetDlgCtrlID(child);
-            let height = if (312..=315).contains(&id) {
+            let height = if id == 209 || (312..=315).contains(&id) {
                 scale(130, new)
             } else {
                 ratio(rect.bottom - rect.top)
@@ -227,7 +227,7 @@ pub(super) unsafe fn draw_button(d: &DrawItem) {
     if !matches!(
         d.id,
         101 | 102 | 106 | 107 | 108 | 110 | 111 | 402 | 403 | 405
-            ..=414 | 201 | 202 | 203 | 204 | 302 | 303
+            ..=414 | 201 | 202 | 203 | 204 | 208 | 302 | 303
     ) {
         return;
     }
