@@ -22,6 +22,7 @@ Get-FileHash .\MacroTask.exe -Algorithm SHA256
 | Speed | 0.5×, 1×, 2× or 4× |
 | Repeat | Unlimited (default), 1, 2, 5 or 10 runs |
 | Settings | Configure shortcuts, always-on-top, Windows startup, and open/save recordings |
+| Build (current source) | Open [Macro Builder](builder.md) |
 | Edit (current source) | Inspect or edit the active recording while idle |
 | Pause / Resume (current source) | Suspend playback between gestures, preserving the remaining delay |
 | Clicker (current source) | Open the independent Auto Clicker panel |

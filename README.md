@@ -9,6 +9,7 @@ A tiny, portable macro recorder for Windows. Record your mouse and keyboard, the
 - Record and replay mouse movements, clicks, scrolls and keystrokes.
 - Adjustable playback speed and repeat count, including continuous looping.
 - Customizable global shortcuts and persistent settings.
+- Build reusable workflows with commands, nested control flow and screen conditions. See the [Macro Builder guide](docs/builder.md).
 - Save and reopen recordings as `.loop` files.
 - In the current source, edit event delays, trim idle time, pause between gestures, and reopen recent recordings. See the [editing guide](docs/usage.md#editing-a-recording).
 - The current source includes a separate configurable Auto Clicker and optional Windows startup-to-tray; build from source to try them before a packaged release.
