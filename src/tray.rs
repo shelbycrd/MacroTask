@@ -148,6 +148,7 @@ pub(super) unsafe fn stop_automation() {
     if MODE == 2 {
         finish_play(null());
     }
+    close_builder();
     close_editor();
     close_clicker();
     close_settings();
@@ -190,7 +191,9 @@ pub(super) unsafe fn restore_window() {
         refresh();
         ready();
     }
-    let target = if EDITOR != 0 {
+    let target = if BUILDER != 0 {
+        BUILDER
+    } else if EDITOR != 0 {
         EDITOR
     } else if CLICKER != 0 {
         CLICKER

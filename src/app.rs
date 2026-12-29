@@ -106,6 +106,10 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
                 }
                 continue;
             }
+            if BUILDER != 0 && msg.message == 0x100 && msg.w == 0x1b {
+                builder_escape();
+                continue;
+            }
             if EDITOR != 0 && msg.message == 0x100 && msg.w == 0x1b {
                 close_editor();
                 continue;
@@ -121,7 +125,9 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
             if msg.message == 0x100
                 && msg.w == 9
                 && IsDialogMessageW(
-                    if EDITOR != 0 {
+                    if BUILDER != 0 {
+                        BUILDER
+                    } else if EDITOR != 0 {
                         EDITOR
                     } else if CLICKER != 0 {
                         CLICKER
@@ -155,7 +161,7 @@ pub unsafe extern "system" fn macrotask_entry() -> ! {
                 complete_recording();
             }
         }
-        let wait = playback_tick().min(clicker_tick());
+        let wait = playback_tick().min(clicker_tick()).min(builder_tick());
         MsgWaitForMultipleObjectsEx(0, null(), wait, 0x04ff, 4);
     }
 }

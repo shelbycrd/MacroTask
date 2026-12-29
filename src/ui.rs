@@ -1,5 +1,6 @@
 use super::*;
 static mut EDIT_BTN: H = 0;
+static mut BUILD_BTN: H = 0;
 
 pub(super) unsafe fn status(s: *const u16) {
     SetWindowTextW(STATUS, s);
@@ -25,7 +26,7 @@ pub(super) unsafe fn refresh() {
         PLAY,
         (MODE == 2 || (idle && COUNT > 0 && STOP_HOTKEY)) as i32,
     );
-    for h in [SPEED_BTN, LOOP_BTN, SETTINGS_BTN, CLICKER_BTN] {
+    for h in [SPEED_BTN, LOOP_BTN, SETTINGS_BTN, CLICKER_BTN, BUILD_BTN] {
         EnableWindow(h, idle as i32);
     }
     SetWindowTextW(REC, if MODE == 1 { w!("Stop") } else { w!("Record") });
@@ -89,7 +90,15 @@ pub(super) unsafe fn owned_panel(
     width: i32,
     height: i32,
 ) -> H {
-    let style = 0x80c80000;
+    owned_panel_style(class, title, width, height, 0x80c80000)
+}
+pub(super) unsafe fn owned_panel_style(
+    class: *const u16,
+    title: *const u16,
+    width: i32,
+    height: i32,
+    style: u32,
+) -> H {
     let ex = 0x80 | if PINNED { 8 } else { 0 };
     let mut bounds = Rect {
         left: 0,
@@ -206,12 +215,19 @@ pub(super) unsafe fn command(id: u32) {
         111 if MODE == 0 => open_editor(),
         111 if MODE == 2 => toggle_pause(),
         110 if MODE == 0 => open_clicker(),
+        112 if MODE == 0 => open_builder(),
         _ => {}
     }
 }
 
 pub(super) unsafe fn hotkey_message(id: W, data: L, tick: u32) {
     if TRAY_HIDDEN || EDITOR != 0 {
+        return;
+    }
+    if BUILDER != 0 {
+        if registered_hotkey_message(id, data) && hotkey_action(BINDINGS, 2, id) == 103 {
+            builder_stop_key();
+        }
         return;
     }
     if clicker_emergency(id, data) {
@@ -351,7 +367,7 @@ pub(super) unsafe fn init_controls() {
         111,
         170,
         56,
-        70,
+        54,
         25,
         0x1000b,
     );
@@ -360,9 +376,20 @@ pub(super) unsafe fn init_controls() {
         w!("BUTTON"),
         w!("Clicker"),
         110,
-        244,
+        228,
         56,
-        82,
+        55,
+        25,
+        0x1000b,
+    );
+    BUILD_BTN = control_on(
+        MAIN,
+        w!("BUTTON"),
+        w!("Build"),
+        112,
+        287,
+        56,
+        39,
         25,
         0x1000b,
     );
@@ -374,6 +401,7 @@ pub(super) unsafe fn init_controls() {
         || SETTINGS_BTN == 0
         || STATUS == 0
         || EDIT_BTN == 0
+        || BUILD_BTN == 0
         || CLICKER_BTN == 0
     {
         ExitProcess(4);

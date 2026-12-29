@@ -92,6 +92,40 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) -> bool {
         });
         return ok;
     }
+    let loaded = match read_recording(h) {
+        Ok(m) => m,
+        Err(message) => {
+            status(message);
+            return false;
+        }
+    };
+    if !EVENTS.is_null() {
+        VirtualFree(EVENTS.cast(), 0, 0x8000);
+    }
+    EVENTS = loaded.events;
+    COUNT = loaded.count;
+    MACRO_HYBRID = loaded.hybrid;
+    HAS_DURATION = loaded.has_duration;
+    DURATION = loaded.duration;
+    refresh();
+    if SETTINGS != 0 {
+        status(w!("Recording opened"));
+    } else {
+        ready();
+    }
+    true
+}
+
+pub(super) struct LoadedMacro {
+    pub events: *mut Event,
+    pub count: usize,
+    pub duration: u32,
+    pub hybrid: bool,
+    pub has_duration: bool,
+}
+
+// Takes ownership of the open handle and closes it on every path.
+pub(super) unsafe fn read_recording(h: H) -> Result<LoadedMacro, *const u16> {
     let mut header = [0u32; 2];
     let mut ok = read_exact(h, header.as_mut_ptr().cast(), 8);
     let count = header[1] as usize;
@@ -108,8 +142,7 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) -> bool {
     let staging = if ok { allocate_events() } else { null_mut() };
     if ok && staging.is_null() {
         CloseHandle(h);
-        status(w!("Insufficient memory"));
-        return false;
+        return Err(w!("Insufficient memory"));
     }
     if ok {
         ok = read_exact(h, staging.cast(), (count * 20) as u32);
@@ -140,24 +173,15 @@ pub(super) unsafe fn transfer(path: *const u16, save: bool) -> bool {
         if !staging.is_null() {
             VirtualFree(staging.cast(), 0, 0x8000);
         }
-        status(w!("Invalid or unsupported macro"));
-        return false;
+        return Err(w!("Invalid or unsupported macro"));
     }
-    if !EVENTS.is_null() {
-        VirtualFree(EVENTS.cast(), 0, 0x8000);
-    }
-    EVENTS = staging;
-    COUNT = count;
-    MACRO_HYBRID = hybrid;
-    HAS_DURATION = duration_format;
-    DURATION = duration;
-    refresh();
-    if SETTINGS != 0 {
-        status(w!("Recording opened"));
-    } else {
-        ready();
-    }
-    true
+    Ok(LoadedMacro {
+        events: staging,
+        count,
+        duration,
+        hybrid,
+        has_duration: duration_format,
+    })
 }
 
 // Three session-only paths. Only a successful explicit Open/Save/Reopen
